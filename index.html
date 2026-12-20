@@ -37,7 +37,9 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
 #hud .stat b{display:block;font:400 clamp(28px,5vw,46px)/1 "Lilita One",sans-serif;color:var(--sun)}
 #hud .stat span{font-size:13px;opacity:.85}
 #hud .row{display:flex;gap:10px;flex-wrap:wrap}
-#quit{position:absolute;left:14px;bottom:14px}
+#ctrls{position:absolute;left:14px;bottom:14px;display:flex;gap:10px;flex-wrap:wrap}
+#ctrls button{background:#0008;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
+#ctrls #pauseBtn{background:var(--sun);color:#1b1464;box-shadow:none}
 #banner{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;width:90%}
 #banner .big{font-size:clamp(40px,9vw,96px);color:#fff;text-shadow:4px 4px 0 var(--pop)}
 #banner .sub{font-size:20px;font-weight:800;margin-top:8px;text-shadow:0 2px 6px #000}
@@ -63,7 +65,7 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
    <span id="camState">Camera off. You can still try a game with the keyboard.</span>
   </div>
   <div class="grid" id="cards"></div>
-  <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Keyboard practice: Space jumps, the left and right arrows step, and the mouse is your hand.</p>
+  <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Keyboard practice: Space jumps, the left and right arrows step, and the mouse is your hand. Press P to pause, or use the Pause and Camera buttons during a game.</p>
  </div>
 </section>
 
@@ -73,7 +75,7 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
  <div id="pip"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
  <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
  <div id="bodyHint">Step back so your whole body is in view</div>
- <button id="quit" class="ghost">Stop</button>
+ <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="quit">Stop</button></div>
 </section>
 
 <section id="result">
@@ -165,28 +167,44 @@ addEventListener('pointermove',e=>{ mouseHand={x:e.clientX/innerWidth,y:e.client
 let landmarker=null, camOn=false, lastVT=-1;
 const video=$('video'), skel=$('skel'), sk=skel.getContext('2d');
 async function startCamera(){
-  const s=$('camState'); $('camBtn').disabled=true;
+  const s=$('camState'); $('camBtn').disabled=$('camToggle').disabled=true;
   try{
     s.textContent='Asking for camera…';
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
     video.srcObject=stream; await video.play();
-    s.textContent='Loading the pose model (about 6 MB, first time only)…';
-    const {PoseLandmarker,FilesetResolver}=await import(MP+'/vision_bundle.mjs');
-    const fs=await FilesetResolver.forVisionTasks(MP+'/wasm');
-    const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
-    try{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('GPU')) }
-    catch{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('CPU')) }
-    camOn=true; s.textContent='Camera ready. Pick a game!';
-    $('camBtn').textContent='Camera on';
+    if(!landmarker){
+      s.textContent='Loading the pose model (about 6 MB, first time only)…';
+      const {PoseLandmarker,FilesetResolver}=await import(MP+'/vision_bundle.mjs');
+      const fs=await FilesetResolver.forVisionTasks(MP+'/wasm');
+      const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
+      try{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('GPU')) }
+      catch{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('CPU')) }
+    }
+    camOn=true; M.reset(); s.textContent='Camera on. Pick a game!';
   }catch(err){
-    console.error(err); $('camBtn').disabled=false;
+    console.error(err); stopCamera();
     s.textContent = err.name==='NotAllowedError' ? 'Camera blocked. Allow it in the browser address bar and try again.' : 'Camera could not start: '+(err.message||err.name);
   }
+  $('camBtn').disabled=$('camToggle').disabled=false; camUI();
 }
-$('camBtn').onclick=startCamera;
+function stopCamera(){
+  video.srcObject?.getTracks().forEach(t=>t.stop()); video.srcObject=null;
+  camOn=false; M.lms=null; M.hands=[]; M.inView=false; lastVT=-1; sk.clearRect(0,0,skel.width,skel.height);
+  $('camState').textContent='Camera off. You can still play with the keyboard.'; camUI();
+}
+function camUI(){
+  $('camBtn').textContent=camOn?'Turn off camera':'Turn on camera';
+  $('camToggle').textContent=camOn?'Camera off':'Camera on';
+  $('pip').style.display=camOn&&game?'block':'none';
+}
+function toggleCamera(){
+  if(camOn){ stopCamera(); if(phase==='play'||phase==='count') pause() }
+  else startCamera();
+}
+$('camBtn').onclick=toggleCamera; $('camToggle').onclick=toggleCamera;
 
 function track(now){
-  if(!camOn||video.readyState<2||video.currentTime===lastVT) return;
+  if(!camOn||!landmarker||video.readyState<2||video.currentTime===lastVT) return;
   lastVT=video.currentTime;
   const r=landmarker.detectForVideo(video,now);
   const lm=r.landmarks?.[0]||null;
@@ -432,7 +450,7 @@ function play(k){
   M.onJump=()=>{ if(phase==='play') game.jump?.(state,performance.now()) };
   M.onStep=()=>{ if(phase==='play') game.step?.(state,performance.now()) };
   $('home').style.display='none'; $('result').style.display='none'; $('stage').style.display='block';
-  $('pip').style.display=camOn?'block':'none'; fit();
+  camUI(); $('pauseBtn').textContent='Pause'; fit();
   phase='count'; phaseT=3.99; prev=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(loop);
 }
 function loop(now){
@@ -444,6 +462,8 @@ function loop(now){
     if(camOn && !M.inView) { phaseT=3.99; banner('Get ready','Stand back so your head and feet show in the camera') }
     else { phaseT-=dt; banner(phaseT>1?String(Math.floor(phaseT)):'Go!', camOn?'':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
     if(phaseT<=0){ phase='play'; banner('','') }
+  } else if(phase==='paused'){
+    banner('Paused','Press Resume (or P) when you are ready')
   } else if(phase==='play'){
     game.update(state,dt,now);
     if(game.done(state)){ finish(); return }
@@ -453,6 +473,17 @@ function loop(now){
   $('hudL').innerHTML=box(game.hud(state)); $('hudR').innerHTML=box(game.hudR(state));
   raf=requestAnimationFrame(loop);
 }
+function pause(){
+  if(phase!=='play'&&phase!=='count') return;
+  phase='paused'; $('pauseBtn').textContent='Resume'; beep(300,.1,'sine');
+}
+function resume(){
+  if(phase!=='paused') return;
+  phase='count'; phaseT=3.99; $('pauseBtn').textContent='Pause'; M.reset();
+}
+$('pauseBtn').onclick=()=>phase==='paused'?resume():pause();
+addEventListener('keydown',e=>{ if(game&&e.code==='KeyP'){ phase==='paused'?resume():pause() } });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden&&game) pause() });
 function finish(){
   phase='done'; banner('','');
   const r=game.result(state), score=game.best(state), best=store.get('best',{});
@@ -464,7 +495,7 @@ function finish(){
   $('resNote').textContent=(isBest?'New personal best! ':'Best: '+best[key]+' '+game.bestLabel+'. ')+'Calories are a rough estimate.';
   $('result').style.display='grid'; beep(660,.15,'triangle'); setTimeout(()=>beep(990,.25,'triangle'),160);
 }
-function home(){ cancelAnimationFrame(raf); game=null; phase=''; $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderCards() }
+function home(){ cancelAnimationFrame(raf); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderCards() }
 $('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
 addEventListener('keydown',e=>{ if(e.code==='Escape'&&game) home() });
 renderCards();
