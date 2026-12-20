@@ -52,6 +52,31 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
 #resStats b{display:block;font:400 34px/1.1 "Lilita One",sans-serif}
 #resStats span{font-size:14px;opacity:.8}
 .note{font-size:13px;opacity:.7}
+#player{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#0003;border-radius:18px;padding:12px 14px;margin:0 0 18px}
+#player .who{font-family:"Lilita One",sans-serif;font-size:26px}
+.chip{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;font:400 20px "Lilita One",sans-serif;color:#1b1464;flex:none}
+select,input{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:2px solid #fff6;background:#120d4a;color:#fff;padding:6px 12px}
+#me{margin-top:30px}
+#me h2{font-size:32px;color:var(--sun);margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.tiles div{background:var(--card);border-radius:16px;padding:12px 14px}
+.tiles b{display:block;font:400 32px/1.1 "Lilita One",sans-serif;color:var(--mint)}
+.tiles span{font-size:14px;opacity:.8}
+.week{display:flex;gap:6px;align-items:flex-end;height:120px;margin:18px 0 6px;background:#0002;border-radius:14px;padding:10px}
+.week div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:13px;gap:4px}
+.week i{display:block;width:100%;max-width:44px;background:var(--sun);border-radius:6px 6px 0 0;min-height:2px}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #fff2}
+th{opacity:.7;font-weight:700}
+#modal{position:fixed;inset:0;display:none;place-items:center;background:#1b1464f2;padding:20px;z-index:5}
+#modal .box{background:var(--card);border-radius:24px;padding:26px;max-width:480px;width:100%}
+#modal h2{font-size:38px;color:var(--sun);margin-bottom:12px}
+#plist{display:grid;gap:10px;margin:12px 0 18px}
+#plist button{display:flex;align-items:center;gap:12px;background:#0003;color:#fff;text-align:left;font-size:19px}
+#newForm{display:flex;gap:10px;flex-wrap:wrap}
+#newForm input{flex:1 1 160px}
+.danger{background:transparent;color:#ff9aa9;box-shadow:inset 0 0 0 2px #ff9aa966}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{border:0;padding:2px 0}}
 @media(prefers-reduced-motion:reduce){.card{transition:none}}
 </style>
 </head>
@@ -60,11 +85,13 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
  <div class="wrap">
   <h1>Move Arcade</h1>
   <p class="lead">Workout games you play with your whole body. Your webcam watches your pose in real time, so every skip, step, jump and reach moves the game. Nothing leaves your computer.</p>
+  <div id="player"></div>
   <div class="bar">
    <button id="camBtn">Turn on camera</button>
    <span id="camState">Camera off. You can still try a game with the keyboard.</span>
   </div>
   <div class="grid" id="cards"></div>
+  <section id="me"></section>
   <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Keyboard practice: Space jumps, the left and right arrows step, and the mouse is your hand. Press P to pause, or use the Pause and Camera buttons during a game.</p>
  </div>
 </section>
@@ -76,6 +103,19 @@ button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
  <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
  <div id="bodyHint">Step back so your whole body is in view</div>
  <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="quit">Stop</button></div>
+</section>
+
+<section id="modal">
+ <div class="box">
+  <h2>Who's playing?</h2>
+  <div id="plist"></div>
+  <form id="newForm" autocomplete="off">
+   <input id="newName" maxlength="12" placeholder="Short name, e.g. Kiki" aria-label="New player name" required>
+   <button type="submit">Add player</button>
+  </form>
+  <p class="note">Players and their workout history are saved in this browser on this device only.</p>
+  <div class="bar" style="justify-content:flex-end;margin-top:10px"><button id="closeModal" class="ghost">Close</button></div>
+ </div>
 </section>
 
 <section id="result">
@@ -376,7 +416,7 @@ const GAMES = {
   hud:s=>[['Time',Math.ceil(s.t)],['Score',s.score]],
   hudR:s=>[['Caught',s.caught]],
   done:s=>s.t<=0,
-  result:s=>({title:s.score+' points',stats:[['Stars caught',s.caught],['Missed',s.missed],['Score',s.score],['Catch rate',Math.round(s.caught/Math.max(1,s.caught+s.missed)*100)+'%']]})
+  result:s=>({title:s.score+' points',stats:[['Stars caught',s.caught],['Missed',s.missed],['Score',s.score],['Est. calories',Math.round(s.caught*.12+3)]]})
  }
 };
 GAMES.volley={
@@ -426,8 +466,60 @@ function star(x,y,r,col){ g.fillStyle=col; g.beginPath(); for(let i=0;i<10;i++){
 const fmt=t=>{ t=Math.max(0,Math.ceil(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0') };
 
 /* ---------- menu ---------- */
+/* ---------- players ---------- */
+const COLORS=['#ffcf33','#2fe0b0','#ff4f7b','#b28cff','#ff9a5a','#6ad1ff'];
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let players=store.get('players',[]), cur=store.get('current',null);
+function me(){ return players.find(p=>p.id===cur)||null }
+function savePlayers(){ store.set('players',players); store.set('current',cur) }
+function addPlayer(name){
+  name=name.trim().slice(0,12); if(!name) return;
+  const p={id:'p'+Date.now().toString(36), name, color:COLORS[players.length%COLORS.length], created:new Date().toISOString()};
+  // first player inherits scores played before profiles existed
+  if(!players.length){ const ob=store.get('best',null), ol=store.get('log',null); if(ob) store.set('best.'+p.id,ob); if(ol) store.set('log.'+p.id,ol.map(e=>({...e,date:e.iso||e.date}))) }
+  players.push(p); cur=p.id; savePlayers();
+}
+function pickPlayer(id){ cur=id; savePlayers(); closeModal(); renderHome() }
+function openModal(){
+  $('plist').innerHTML=players.map(p=>`<button data-id="${p.id}"><span class="chip" style="background:${p.color}">${esc(p.name[0].toUpperCase())}</span>${esc(p.name)}</button>`).join('');
+  $('plist').querySelectorAll('button').forEach(b=>b.onclick=()=>pickPlayer(b.dataset.id));
+  $('closeModal').style.display=me()?'':'none';
+  $('modal').style.display='grid'; setTimeout(()=>$('newName').focus(),50);
+}
+function closeModal(){ $('modal').style.display='none' }
+$('newForm').onsubmit=e=>{ e.preventDefault(); addPlayer($('newName').value); $('newName').value=''; closeModal(); renderHome() };
+$('closeModal').onclick=closeModal;
+const bestOf=()=>store.get('best.'+cur,{}), logOf=()=>store.get('log.'+cur,[]);
+const dayKey=d=>{ const x=new Date(d); return x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate() };
+function renderPlayer(){
+  const p=me();
+  $('player').innerHTML = p ? `<span class="chip" style="background:${p.color}">${esc(p.name[0].toUpperCase())}</span><span class="who">${esc(p.name)}</span><button id="switchP" class="ghost">Switch player</button><button id="delP" class="danger">Delete player</button>`
+    : `<button id="switchP">Create your player</button>`;
+  $('switchP').onclick=openModal;
+  if(p) $('delP').onclick=()=>{
+    const b=$('delP');
+    if(b.dataset.sure){ players=players.filter(x=>x.id!==p.id); try{ localStorage.removeItem('moveArcade.best.'+p.id); localStorage.removeItem('moveArcade.log.'+p.id) }catch{} cur=players[0]?.id||null; savePlayers(); renderHome(); if(!cur) openModal() }
+    else { b.dataset.sure=1; b.textContent='Tap again to delete '+p.name+' and their history' }
+  };
+}
+function renderStats(){
+  const p=me(); if(!p){ $('me').innerHTML=''; return }
+  const log=logOf(), mins=Math.round(log.reduce((a,e)=>a+(e.secs||0),0)/60), kcal=log.reduce((a,e)=>a+(e.kcal||0),0);
+  const reps=k=>log.filter(e=>e.reps?.[k]).reduce((a,e)=>a+e.reps[k],0);
+  const days=new Set(log.map(e=>dayKey(e.date)));
+  let streak=0; for(let d=new Date(); days.has(dayKey(d)); d.setDate(d.getDate()-1)) streak++;
+  const week=[...Array(7)].map((_,i)=>{ const d=new Date(); d.setDate(d.getDate()-6+i); const k=dayKey(d); return {l:d.toLocaleDateString(undefined,{weekday:'short'}), m:Math.round(log.filter(e=>dayKey(e.date)===k).reduce((a,e)=>a+(e.secs||0),0)/60)} });
+  const top=Math.max(1,...week.map(w=>w.m));
+  const tiles=[['Workouts',log.length],['Active minutes',mins],['Day streak',streak],['Est. calories',kcal],['Jumps',reps('jumps')],['Steps',reps('steps')],['Hand hits',reps('hits')]];
+  $('me').innerHTML=`<h2>${esc(p.name)}'s workouts</h2>
+   <div class="tiles">${tiles.map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+   <div class="week" aria-label="Active minutes in the last 7 days">${week.map(w=>`<div><span>${w.m||''}</span><i style="height:${w.m/top*70}%"></i><span>${w.l}</span></div>`).join('')}</div>
+   <p class="note">Active minutes over the last 7 days.</p>
+   ${log.length?`<table class="stack"><thead><tr><th>When</th><th>Game</th><th>Score</th><th>Time</th><th>Calories</th></tr></thead><tbody>${log.slice(-15).reverse().map(e=>`<tr><td>${esc(new Date(e.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</td><td>${esc(GAMES[e.game]?.name||e.game)}</td><td>${esc(e.score)} ${esc(GAMES[e.game]?.bestLabel||'')}</td><td>${esc(fmt(e.secs||0))}</td><td>${esc(e.kcal??'')}</td></tr>`).join('')}</tbody></table>`:'<p>No workouts yet. Pick a game above to start.</p>'}`;
+}
+function renderHome(){ renderPlayer(); renderCards(); renderStats() }
 function renderCards(){
-  const best=store.get('best',{});
+  const best=bestOf();
   $('cards').innerHTML=Object.entries(GAMES).map(([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span><span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`).join('');
   document.querySelectorAll('.card').forEach(b=>b.onclick=()=>play(b.dataset.g));
   document.querySelectorAll('canvas[data-p]').forEach(c=>preview(c,c.dataset.p));
@@ -446,6 +538,7 @@ function preview(c,k){
 let game=null, key='', state=null, phase='', phaseT=0, prev=0, raf=0;
 function banner(big,sub='',ms=0){ $('bannerBig').textContent=big; $('bannerSub').textContent=sub; if(ms){ clearTimeout(banner.t); banner.t=setTimeout(()=>{$('bannerBig').textContent='';$('bannerSub').textContent=''},ms) } }
 function play(k){
+  if(!me()){ openModal(); return }
   key=k; game=GAMES[k]; state=game.init(); M.reset(); M.jumpThr=game.jumpThr;
   M.onJump=()=>{ if(phase==='play') game.jump?.(state,performance.now()) };
   M.onStep=()=>{ if(phase==='play') game.step?.(state,performance.now()) };
@@ -465,7 +558,7 @@ function loop(now){
   } else if(phase==='paused'){
     banner('Paused','Press Resume (or P) when you are ready')
   } else if(phase==='play'){
-    game.update(state,dt,now);
+    game.update(state,dt,now); state._dur=(state._dur||0)+dt;
     if(game.done(state)){ finish(); return }
   }
   game.draw(state);
@@ -486,19 +579,21 @@ addEventListener('keydown',e=>{ if(game&&e.code==='KeyP'){ phase==='paused'?resu
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&game) pause() });
 function finish(){
   phase='done'; banner('','');
-  const r=game.result(state), score=game.best(state), best=store.get('best',{});
+  const r=game.result(state), score=game.best(state), best=bestOf();
   const isBest = best[key]==null || score>best[key];
-  if(isBest){ best[key]=score; store.set('best',best) }
-  const log=store.get('log',[]); log.push({game:key,score,date:new Date().toLocaleString()}); store.set('log',log.slice(-200));
+  if(isBest){ best[key]=score; store.set('best.'+cur,best) }
+  const st=Object.fromEntries(r.stats), kcal=st['Est. calories']??0;
+  const reps={jumps:(state.jumps||0)+(state.cleared||0), steps:state.steps||0, hits:(state.hits||0)+(state.caught||0)};
+  const log=logOf(); log.push({game:key,score,secs:Math.round(state._dur||0),kcal,reps,date:new Date().toISOString()}); store.set('log.'+cur,log.slice(-1000));
   $('resTitle').textContent=r.title;
   $('resStats').innerHTML=r.stats.map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
-  $('resNote').textContent=(isBest?'New personal best! ':'Best: '+best[key]+' '+game.bestLabel+'. ')+'Calories are a rough estimate.';
+  $('resNote').textContent=me().name+': '+(isBest?'New personal best! ':'Best: '+best[key]+' '+game.bestLabel+'. ')+'Calories are a rough estimate.';
   $('result').style.display='grid'; beep(660,.15,'triangle'); setTimeout(()=>beep(990,.25,'triangle'),160);
 }
-function home(){ cancelAnimationFrame(raf); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderCards() }
+function home(){ cancelAnimationFrame(raf); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderHome() }
 $('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
 addEventListener('keydown',e=>{ if(e.code==='Escape'&&game) home() });
-renderCards();
+renderHome(); if(!me()) openModal();
 if(q.has('autoplay')) play(q.get('autoplay'));
 </script>
 </body>
