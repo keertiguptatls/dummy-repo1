@@ -77,6 +77,18 @@ th{opacity:.7;font-weight:700}
 #newForm input{flex:1 1 160px}
 .danger{background:transparent;color:#ff9aa9;box-shadow:inset 0 0 0 2px #ff9aa966}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{border:0;padding:2px 0}}
+#tryon{position:fixed;inset:0;display:none;flex-direction:column;gap:10px;padding:14px;background:radial-gradient(circle at 20% 0,#ff4f7b55,transparent 50%),var(--sky);z-index:4}
+#tryon .tbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#tryon h2{font-size:32px;color:var(--sun)}
+#tryName{font:400 24px "Lilita One",sans-serif;flex:1}
+.mirrorBox{flex:1;min-height:0;position:relative;display:grid;place-items:center}
+#mirror{max-width:100%;max-height:100%;aspect-ratio:4/3;width:min(100%,calc((100vh - 230px)*4/3));border-radius:22px;border:4px solid #fff;transform:scaleX(-1);background:#120d4a}
+#tryMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;font-weight:800;text-align:center;background:#0008;padding:10px 16px;border-radius:12px}
+#tryMsg:empty{display:none}
+#tryRow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+#tryRow button{flex:none;display:grid;gap:4px;justify-items:center;background:#0003;color:#fff;padding:8px;border-radius:16px;font-size:14px;scroll-snap-align:start;box-shadow:inset 0 0 0 3px transparent}
+#tryRow button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--sun)}
+#tryRow canvas{width:72px;height:72px}
 h2.sec{font-size:30px;margin:28px 0 0;color:#fff}
 h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
 #looks{margin:0 0 18px}
@@ -98,9 +110,10 @@ h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
   <h1>Move Arcade</h1>
   <p class="lead">Workout games you play with your whole body. Your webcam watches your pose in real time, so every skip, step, jump and reach moves the game. Nothing leaves your computer.</p>
   <div id="player"></div>
-  <div id="looks"><h3>Your look on camera</h3><div id="lookRow"></div></div>
+  <div id="looks"><div class="bar" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Your look on camera</h3><button id="tryBtn">Try on looks with camera</button></div><div id="lookRow"></div></div>
   <div class="bar">
    <button id="camBtn">Turn on camera</button>
+   <button id="arBtn" class="ghost"></button>
    <button id="sndBtn" class="ghost ico"></button>
    <button id="musBtn" class="ghost ico"></button>
    <span id="camState">Camera off. You can still try a game with the keyboard.</span>
@@ -117,7 +130,13 @@ h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
  <div id="pip" title="Tap to make the mirror bigger or smaller"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
  <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
  <div id="bodyHint">Step back so your whole body is in view</div>
- <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="sndBtn2" class="ico"></button><button id="musBtn2" class="ico"></button><button id="quit">Stop</button></div>
+ <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="arBtn2"></button><button id="sndBtn2" class="ico"></button><button id="musBtn2" class="ico"></button><button id="quit">Stop</button></div>
+</section>
+
+<section id="tryon">
+ <div class="tbar"><h2>Dressing room</h2><span id="tryName"></span><button id="tryDone">Done</button></div>
+ <div class="mirrorBox"><canvas id="mirror"></canvas><p id="tryMsg"></p></div>
+ <div id="tryRow"></div>
 </section>
 
 <section id="modal">
@@ -340,7 +359,7 @@ async function startCamera(){
       s.textContent='Loading the pose model (about 6 MB, first time only)…';
       const {PoseLandmarker,FilesetResolver}=await import(MP+'/vision_bundle.mjs');
       const fs=await FilesetResolver.forVisionTasks(MP+'/wasm');
-      const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
+      const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,outputSegmentationMasks:true});
       try{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('GPU')) }
       catch{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('CPU')) }
     }
@@ -372,6 +391,8 @@ function track(now){
   lastVT=video.currentTime;
   const r=landmarker.detectForVideo(video,now);
   const lm=r.landmarks?.[0]||null;
+  if(prefs.ar&&game?.ar&&lm) updateCut(r.segmentationMasks?.[0]); else cutReady=false;
+  r.segmentationMasks?.forEach(m=>m.close());
   M.feed(lm,now); drawSkeleton(lm);
 }
 const BONES=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
@@ -387,14 +408,18 @@ function drawSkeleton(lm){
     for(const [a,b] of BONES){ if(vis(a)&&vis(b)){ sk.beginPath(); sk.moveTo(...P(a)); sk.lineTo(...P(b)); sk.stroke() } }
     return;
   }
-  if(!vis(0)) return;
+  const F=lookFrame(lm,P); if(F) drawLook(sk,look,F);
+}
+function lookFrame(lm,P){
+  const vis=i=>(lm[i].visibility??1)>.5;
+  if(!vis(0)) return null;
   const ears=vis(7)&&vis(8), A=ears?P(7):P(2), B=ears?P(8):P(5);
   const u=Math.hypot(A[0]-B[0],A[1]-B[1])*(ears?1:2.3);
   const cx=(A[0]+B[0])/2, cy=(A[1]+B[1])/2, ang=Math.atan2(A[1]-B[1],A[0]-B[0]);
   const loc=p=>{ const dx=p[0]-cx, dy=p[1]-cy, c=Math.cos(-ang), n=Math.sin(-ang); return [dx*c-dy*n, dx*n+dy*c] };
   const ls=P(11), rs=P(12), sw=Math.hypot(ls[0]-rs[0],ls[1]-rs[1]);
   const lh=vis(23)?P(23):[ls[0],ls[1]+sw*1.4], rh=vis(24)?P(24):[rs[0],rs[1]+sw*1.4];
-  drawLook(sk,look,{cx,cy,u,ang,eyes:[loc(P(2)),loc(P(5))],nose:loc(P(0)),torso:vis(11)&&vis(12)?[ls,rs,rh,lh]:null});
+  return {cx,cy,u,ang,eyes:[loc(P(2)),loc(P(5))],nose:loc(P(0)),torso:vis(11)&&vis(12)?[ls,rs,rh,lh]:null};
 }
 
 /* ---------- looks: costumes drawn on the player in the camera mirror ---------- */
@@ -518,6 +543,45 @@ function drawLook(c,id,F){
   c.restore();
 }
 
+/* ---------- me in the game: the player cut out of the camera and placed in the scene ---------- */
+prefs.ar=store.get('ar',true);
+const off=document.createElement('canvas'); off.width=320; off.height=240;
+const oc=off.getContext('2d',{willReadFrequently:true});
+let cutReady=false, AR=false;
+function updateCut(mask){
+  if(!mask){ cutReady=false; return }
+  const mw=mask.width, mh=mask.height, m=mask.getAsFloat32Array();
+  oc.drawImage(video,0,0,320,240);
+  const im=oc.getImageData(0,0,320,240), d=im.data, sx=mw/320, sy=mh/240;
+  for(let y=0;y<240;y++){ const row=Math.floor(y*sy)*mw; for(let x=0;x<320;x++){ const v=m[row+Math.floor(x*sx)]; d[(y*320+x)*4+3]= v>.7?255 : v<.3?0 : (v-.3)*637 } }
+  oc.putImageData(im,0,0); cutReady=true;
+}
+function mapFull(x,y){ const s=Math.max(W/320,H/240); return [W-((W-320*s)/2+x*320*s), (H-240*s)/2+y*240*s] }
+function bodyBox(){
+  const lm=M.lms, P=i=>mapFull(lm[i].x,lm[i].y), vis=i=>(lm[i].visibility??1)>.5;
+  const a=P(11), b=P(12), w=Math.abs(a[0]-b[0]), top=P(0)[1]-w*.7;
+  const feet=[27,28].filter(vis).map(i=>P(i)[1]);
+  const bot=feet.length?Math.max(...feet):Math.min(H,P(23)[1]+(P(23)[1]-a[1])*1.1);
+  return {cx:(a[0]+b[0])/2, top, bot, w};
+}
+function drawMe(){
+  const lm=M.lms; if(!lm) return;
+  g.save(); g.shadowColor='#ffffffdd'; g.shadowBlur=16;
+  if(game.ar==='full'){ const s=Math.max(W/320,H/240); g.translate(W-(W-320*s)/2,(H-240*s)/2); g.scale(-s,s) }
+  else {
+    const a=game.actor(state), vis=i=>(lm[i].visibility??1)>.5;
+    const top=lm[0].y-.1, feet=[27,28].filter(vis).map(i=>lm[i].y), bot=feet.length?Math.max(...feet):lm[23].y+.3;
+    const cx=(lm[23].x+lm[24].x)/2, k=a.h/Math.max(30,(bot-top)*240);
+    g.translate(a.x,a.y); g.scale(-k,k); g.translate(-cx*320,-bot*240);
+  }
+  g.drawImage(off,0,0); g.shadowBlur=0;
+  const look=me()?.look||'none';
+  if(look!=='none'){ const F=lookFrame(lm,i=>[lm[i].x*320,lm[i].y*240]); if(F) drawLook(g,look,F) }
+  g.restore();
+}
+function arUI(){ for(const id of ['arBtn','arBtn2']){ $(id).textContent=prefs.ar?'Me in the game: on':'Me in the game: off'; $(id).setAttribute('aria-pressed',prefs.ar) } }
+$('arBtn').onclick=$('arBtn2').onclick=()=>{ prefs.ar=!prefs.ar; store.set('ar',prefs.ar); arUI() };
+
 /* ---------- drawing helpers ---------- */
 const cv=$('game'), g=cv.getContext('2d');
 let W=0,H=0,DPR=1;
@@ -525,6 +589,7 @@ function fit(){ DPR=Math.min(devicePixelRatio||1,2); W=cv.clientWidth; H=cv.clie
 addEventListener('resize',()=>game&&fit());
 
 function person(ctx,x,y,s,{lift=0,phase=0,color='#ff4f7b',arms=0}={}){
+  if(AR&&ctx===g) return;
   // a friendly round athlete; y is the feet line
   const fy=y-lift, sw=Math.sin(phase);
   ctx.save(); ctx.lineCap='round'; ctx.lineWidth=s*.13; ctx.strokeStyle='#1b1464';
@@ -539,7 +604,8 @@ function person(ctx,x,y,s,{lift=0,phase=0,color='#ff4f7b',arms=0}={}){
   ctx.fillStyle=color; ctx.fillRect(x-s*.24,fy-s*1.47,s*.48,s*.06);
   ctx.restore();
 }
-function bust(ctx,x,y,s,{tilt=0,shrug=0,arms=0,slump=0,color='#6ad1ff'}={}){
+function bust(ctx,x,y,s,{tilt=0,shrug=0,arms=0,slump=0,color='#6ad1ff',force=false}={}){
+  if(AR&&ctx===g&&!force) return;
   // head and shoulders of a seated player; y is the desk line
   ctx.save(); ctx.lineCap='round';
   const sy=y-s*.75-shrug*s*.16, hx=x, hy=sy-s*.5+slump*s*.22;
@@ -555,14 +621,16 @@ function bust(ctx,x,y,s,{tilt=0,shrug=0,arms=0,slump=0,color='#6ad1ff'}={}){
   ctx.restore();
 }
 function ring(x,y,r,p,col){ g.lineWidth=r*.16; g.strokeStyle='#ffffff55'; g.beginPath(); g.arc(x,y,r,0,7); g.stroke(); g.strokeStyle=col; g.beginPath(); g.arc(x,y,r,-Math.PI/2,-Math.PI/2+p*Math.PI*2); g.stroke() }
-function label(t,x,y,size,col='#1b1464'){ g.fillStyle=col; g.font=`400 ${size}px "Lilita One",sans-serif`; g.textAlign='center'; g.textBaseline='alphabetic'; g.fillText(t,x,y) }
+function label(t,x,y,size,col='#1b1464'){
+  if(AR){ g.font=`400 ${size}px "Lilita One",sans-serif`; const w=g.measureText(t).width; g.fillStyle='#ffffffdd'; g.beginPath(); g.roundRect(x-w/2-size*.4,y-size*.95,w+size*.8,size*1.25,size*.6); g.fill() }
+  g.fillStyle=col; g.font=`400 ${size}px "Lilita One",sans-serif`; g.textAlign='center'; g.textBaseline='alphabetic'; g.fillText(t,x,y) }
 function sky(top,bot){ const gr=g.createLinearGradient(0,0,0,H); gr.addColorStop(0,top); gr.addColorStop(1,bot); g.fillStyle=gr; g.fillRect(0,0,W,H) }
 function hills(off,y,col,amp,len){ g.fillStyle=col; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W+20;x+=20) g.lineTo(x,y+Math.sin((x+off)/len)*amp); g.lineTo(W,H); g.fill() }
 
 /* ---------- games ---------- */
 const GAMES = {
  rope:{
-  name:'Rope Skip', color:'#ffcf33', jumpThr:.07, music:'fast',
+  name:'Rope Skip', color:'#ffcf33', jumpThr:.07, music:'fast', ar:'full',
   how:'Skip in place. Every jump is counted, with a combo for steady rhythm. 60 seconds.',
   best:s=>s.jumps, bestLabel:'jumps',
   init(){ return {t:60, jumps:0, combo:0, bestCombo:0, last:0, ropeA:0, hop:0, pops:[]} },
@@ -580,20 +648,24 @@ const GAMES = {
     // rope: an ellipse swinging around the jumper
     const a=s.ropeA, ry=sz*1.1, front=Math.cos(a)>0;
     const rope=()=>{ g.strokeStyle='#fff'; g.lineWidth=5; g.beginPath(); g.ellipse(x,y-sz*.75-lift,sz*.55,ry*Math.abs(Math.cos(a))+8,0,Math.sin(a)>0?0:Math.PI,Math.sin(a)>0?Math.PI:Math.PI*2); g.stroke() };
+    if(AR){ if(!front) this.arRope(s) } else
     if(!front) rope();
     person(g,x,y,sz,{lift,phase:0,color:'#ff4f7b'});
-    if(front) rope();
-    g.fillStyle='#fff'; g.font=`400 ${sz*.9}px "Lilita One"`; g.textAlign='center'; g.fillText(s.jumps,x,H*.3);
+    if(front&&!AR) rope();
+    g.fillStyle='#fff'; g.font=`400 ${sz*.9}px "Lilita One"`; g.textAlign='center'; if(!AR) g.fillText(s.jumps,x,H*.3);
     s.pops=s.pops.filter(p=>(p.t-=.016)>0);
     for(const p of s.pops){ g.globalAlpha=p.t; g.fillStyle='#1b1464'; g.font=`400 ${sz*.35}px "Lilita One"`; g.fillText(p.txt,x,H*.42-(1-p.t)*40); g.globalAlpha=1 }
   },
+  arRope(s){ const b=bodyBox(), a=s.ropeA, ry=(b.bot-b.top)*.62; g.strokeStyle='#fff'; g.lineWidth=6; g.shadowColor='#ff4f7b'; g.shadowBlur=10; g.beginPath(); g.ellipse(b.cx,(b.top+b.bot)/2,b.w*1.25,ry*Math.abs(Math.cos(a))+8,0,Math.sin(a)>0?0:Math.PI,Math.sin(a)>0?Math.PI:Math.PI*2); g.stroke(); g.shadowBlur=0 },
+  fg(s){ if(Math.cos(s.ropeA)>0) this.arRope(s); label(String(s.jumps),W/2,H*.24,Math.min(W,H)*.1) },
   hud:s=>[['Time',Math.ceil(s.t)],['Combo',s.combo]],
   hudR:s=>[['Jumps/min',Math.round(s.jumps/Math.max(1,60-s.t)*60)]],
   done:s=>s.t<=0,
   result:s=>({title:s.jumps+' skips!',stats:[['Jumps',s.jumps],['Best combo',s.bestCombo],['Jumps per minute',s.jumps],['Est. calories',Math.round(s.jumps*.11)]]})
  },
  trail:{
-  name:'Trail Run', color:'#2fe0b0', jumpThr:.2, music:'pop',
+  name:'Trail Run', color:'#2fe0b0', jumpThr:.2, music:'pop', ar:'actor',
+  actor:()=>({x:W*.35,y:H*.82,h:Math.min(W,H)*.42}),
   how:'Walk or run in place. Your step rate sets your speed along the trail. Reach flags every 100 m. 2 minutes.',
   best:s=>Math.round(s.dist), bestLabel:'m',
   init(){ return {t:120, steps:0, dist:0, speed:0, off:0, flags:0, bob:0, phase:0} },
@@ -623,7 +695,8 @@ const GAMES = {
   result:s=>({title:Math.round(s.dist)+' m on the trail',stats:[['Steps',s.steps],['Flags',s.flags],['Avg steps/min',Math.round(s.steps/2)],['Est. calories',Math.round(s.steps*.06)]]})
  },
  hurdle:{
-  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12, music:'fast',
+  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12, music:'fast', ar:'actor',
+  actor:s=>({x:W*.3,y:H*.8-Math.sin(s.hop*Math.PI)*Math.min(W,H)*.13,h:Math.min(W,H)*.36}),
   how:'Run in place to move, then jump high to clear each hurdle. Three trips and the race is over.',
   best:s=>s.cleared, bestLabel:'hurdles',
   init(){ return {lives:3, cleared:0, dist:0, speed:0, off:0, hurdles:[30], hop:0, phase:0, trip:0, steps:0} },
@@ -662,7 +735,7 @@ const GAMES = {
   result:s=>({title:s.cleared+' hurdles cleared',stats:[['Hurdles',s.cleared],['Distance',Math.round(s.dist)+' m'],['Steps',s.steps],['Est. calories',Math.round(s.steps*.07+s.cleared*.3)]]})
  },
  stars:{
-  name:'Star Catch', color:'#b28cff', jumpThr:.12, music:'pop', desk:true,
+  name:'Star Catch', color:'#b28cff', jumpThr:.12, music:'pop', desk:true, ar:'full',
   how:'Reach out and touch falling stars with your hands. Gold stars float up high: stretch or jump to get them. 60 seconds.',
   best:s=>s.score, bestLabel:'points',
   init(){ return {t:60, score:0, caught:0, missed:0, items:[], spawn:0, bursts:[]} },
@@ -682,6 +755,9 @@ const GAMES = {
   draw(s){
     sky('#120d4a','#3b2aa8');
     g.fillStyle='#fff3'; for(let i=0;i<60;i++){ g.fillRect((i*97)%W,(i*53)%H,2,2) }
+    if(!AR) this.fg(s);
+  },
+  fg(s){
     const r=Math.min(W,H)*.05;
     for(const it of s.items) star(it.x*W,it.y*H,r*(it.gold?1.3:1),it.gold?'#ffcf33':'#fff');
     s.bursts=s.bursts.filter(b=>(b.t-=.03)>0);
@@ -695,7 +771,7 @@ const GAMES = {
  }
 };
 GAMES.volley={
-  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12, music:'pop', desk:true,
+  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12, music:'pop', desk:true, ar:'full',
   how:'Keep the volleyball in the air by smacking it up with either hand. It gets faster as the rally grows. Three drops and you are out.',
   best:s=>s.best, bestLabel:'hit rally',
   init(){ return {lives:3, hits:0, rally:0, best:0, ball:{x:.5,y:.15,vx:.05,vy:0}, wait:1, spin:0, flash:0} },
@@ -722,6 +798,10 @@ GAMES.volley={
     for(let i=0;i<6;i++) g.fillRect(W*.5-60,H*.5+i*12,120,3);
     const r=Math.min(W,H)*.065, b=s.ball, x=b.x*W, y=b.y*H;
     g.fillStyle='#0002'; g.beginPath(); g.ellipse(x,H*.84,r*(1.2-Math.min(1,b.y)*.5),r*.25,0,0,7); g.fill();
+    if(!AR) this.fg(s);
+  },
+  fg(s){
+    const r=Math.min(W,H)*.065, b=s.ball, x=b.x*W, y=b.y*H;
     g.save(); g.translate(x,y); g.rotate(s.spin);
     g.fillStyle='#fff'; g.beginPath(); g.arc(0,0,r,0,7); g.fill();
     g.strokeStyle='#2a6fdb'; g.lineWidth=r*.16; g.lineCap='round';
@@ -738,7 +818,7 @@ GAMES.volley={
   result:s=>({title:'Best rally: '+s.best,stats:[['Total hits',s.hits],['Best rally',s.best],['Drops',3],['Est. calories',Math.round(s.hits*.15)]]})
 };
 GAMES.neck={
-  name:'Neck Flow', color:'#6ad1ff', desk:true, calm:true, music:'calm', jumpThr:.5,
+  name:'Neck Flow', color:'#6ad1ff', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
   how:'Gentle seated stretches. Tilt your head, shrug your shoulders and reach up when asked. Hold each one to fill the ring. 90 seconds.',
   best:s=>s.done, bestLabel:'stretches',
   moves:[['Tilt your head left','L',3],['Tilt your head right','R',3],['Shrug your shoulders up','S',2],['Reach both arms up high','U',2]],
@@ -755,18 +835,21 @@ GAMES.neck={
     g.fillStyle='#8fd18a'; g.fillRect(0,H*.84,W,H);
     const [name,k,h]=this.moves[s.i%4], sz=Math.min(W,H)*.32, x=W/2, y=H*.84;
     const a=(Math.sin(s.demo*2)+1)/2;
-    bust(g,x,y,sz,{tilt:k==='L'?20*a:k==='R'?-20*a:0, shrug:k==='S'?a:0, arms:k==='U'&&a>.4?1:0, color:'#6ad1ff'});
-    ring(x,y-sz*1.25,sz*.6,Math.min(1,s.hold/h),s.on?'#2fe0b0':'#6ad1ff');
-    label(name,x,H*.2,Math.min(W*.07,Math.min(W,H)*.09));
-    label(s.on?'Hold it…':'Copy the move',x,H*.2+Math.min(W,H)*.07,Math.min(W,H)*.045,'#2a6fdb');
+    const demo={tilt:k==='L'?20*a:k==='R'?-20*a:0, shrug:k==='S'?a:0, arms:k==='U'&&a>.4?1:0, color:'#6ad1ff'};
+    if(AR){ const dx=W-Math.min(W,H)*.2, ds=Math.min(W,H)*.12; g.fillStyle='#ffffffcc'; g.beginPath(); g.roundRect(dx-ds*1.3,H*.3,ds*2.6,ds*2.8,20); g.fill(); bust(g,dx,H*.3+ds*2.6,ds,{...demo,force:true}); ring(dx,H*.3+ds*.9,ds*1.05,Math.min(1,s.hold/h),s.on?'#2fe0b0':'#6ad1ff') }
+    else { bust(g,x,y,sz,demo); ring(x,y-sz*1.25,sz*.6,Math.min(1,s.hold/h),s.on?'#2fe0b0':'#6ad1ff') }
+    if(!AR) label(name,x,H*.2,Math.min(W*.07,Math.min(W,H)*.09));
+    if(!AR) label(s.on?'Hold it…':'Copy the move',x,H*.2+Math.min(W,H)*.07,Math.min(W,H)*.045,'#2a6fdb');
   },
+  fg(s){ const nm=this.moves[s.i%4][0]; label(nm,W/2,H*.22,Math.min(W*.06,Math.min(W,H)*.08)); label(s.on?'Hold it…':'Copy the move',W/2,H*.22+Math.min(W,H)*.09,Math.min(W,H)*.045,'#2a6fdb');
+    if(s.on){ const b=bodyBox(); g.strokeStyle='#2fe0b0'; g.lineWidth=8; g.globalAlpha=.6+.4*Math.sin(performance.now()/150); g.beginPath(); g.arc(b.cx,b.top+b.w*.55,b.w*.75,0,7); g.stroke(); g.globalAlpha=1 } },
   hud:s=>[['Time',Math.ceil(s.t)],['Stretches',s.done]],
   hudR:s=>[['Next',['Left','Right','Shrug','Reach'][s.i%4]]],
   done:s=>s.t<=0,
   result:s=>({title:s.done+' stretches done',stats:[['Stretches',s.done],['Full rounds',Math.floor(s.done/4)],['Time','1:30'],['Est. calories',Math.round(s.done*.4)]]})
 };
 GAMES.arms={
-  name:'Balloon Lift', color:'#ff7ac8', desk:true, music:'pop', jumpThr:.5,
+  name:'Balloon Lift', color:'#ff7ac8', desk:true, music:'pop', jumpThr:.5, ar:'full',
   how:'Sit tall, raise both arms above your head, then lower them. Every lift pumps the balloon, and five lifts send it flying. 60 seconds.',
   best:s=>s.reps, bestLabel:'lifts',
   init(){ return {t:60, reps:0, up:false, size:0, balloons:0, fly:[], wob:0} },
@@ -783,18 +866,19 @@ GAMES.arms={
     for(const f of s.fly){ balloon(f.x*W,H*.35-f.y*H,Math.min(W,H)*.09,f.c) }
     const r=Math.min(W,H)*(.05+s.size*.025)+Math.sin(s.wob*3)*2;
     const bx=x+sz*1.5, by=H*.4;
-    g.strokeStyle='#1b1464'; g.lineWidth=2; g.beginPath(); g.moveTo(bx,by+r); g.quadraticCurveTo(bx-sz*.2,y-sz*.6,x+sz*.7,y-sz*.6); g.stroke();
+    if(!AR){ g.strokeStyle='#1b1464'; g.lineWidth=2; g.beginPath(); g.moveTo(bx,by+r); g.quadraticCurveTo(bx-sz*.2,y-sz*.6,x+sz*.7,y-sz*.6); g.stroke() }
     balloon(bx,by,r,col);
     bust(g,x,y,sz,{arms:s.up||D.armsUp()?1:0,color:'#ff7ac8'});
-    label(s.size+' / 5',x,H*.16,Math.min(W,H)*.08);
+    if(!AR) label(s.size+' / 5',x,H*.16,Math.min(W,H)*.08);
   },
+  fg(s){ label(s.size+' / 5',W/2,H*.2,Math.min(W,H)*.08) },
   hud:s=>[['Time',Math.ceil(s.t)],['Lifts',s.reps]],
   hudR:s=>[['Balloons',s.balloons]],
   done:s=>s.t<=0,
   result:s=>({title:s.reps+' arm lifts',stats:[['Lifts',s.reps],['Balloons launched',s.balloons],['Lifts per minute',s.reps],['Est. calories',Math.round(s.reps*.3)]]})
 };
 GAMES.posture={
-  name:'Posture Pal', color:'#8fd18a', desk:true, calm:true, music:'calm', jumpThr:.5,
+  name:'Posture Pal', color:'#8fd18a', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
   how:'Sit tall during the countdown so it learns your best posture. Keep sitting tall to grow your flower buddy. Slouch and it droops. 2 minutes.',
   best:s=>Math.round(s.good/Math.max(1,s.tt)*100), bestLabel:'% upright',
   init(){ return {t:120, good:0, tt:0, grow:0, slump:false, alerts:0, lastPop:0, droop:0} },
@@ -806,7 +890,7 @@ GAMES.posture={
   },
   draw(s){
     sky('#e7f8e0','#fffbe8'); g.fillStyle='#ffcf33'; g.beginPath(); g.arc(W*.85,H*.18,Math.min(W,H)*.07,0,7); g.fill();
-    const x=W/2, base=H*.85, potW=Math.min(W,H)*.2, stem=Math.min(W,H)*(.15+s.grow*.35), d=s.droop;
+    const x=AR?W*.83:W/2, base=H*.85, potW=Math.min(W,H)*(AR?.14:.2), stem=Math.min(W,H)*(.15+s.grow*.35), d=s.droop;
     g.fillStyle='#e07a4f'; g.beginPath(); g.moveTo(x-potW*.6,base-potW*.6); g.lineTo(x+potW*.6,base-potW*.6); g.lineTo(x+potW*.45,base); g.lineTo(x-potW*.45,base); g.fill();
     const top=[x+d*stem*.6, base-potW*.6-stem*(1-d*.45)];
     g.strokeStyle='#3e9b4f'; g.lineWidth=potW*.08; g.beginPath(); g.moveTo(x,base-potW*.6); g.quadraticCurveTo(x,top[1]+stem*.3,...top); g.stroke();
@@ -816,8 +900,9 @@ GAMES.posture={
     g.fillStyle='#ffcf33'; g.beginPath(); g.arc(...top,fr*.6,0,7); g.fill();
     g.fillStyle='#1b1464'; g.beginPath(); g.arc(top[0]-fr*.2,top[1]-fr*.05,fr*.07,0,7); g.arc(top[0]+fr*.2,top[1]-fr*.05,fr*.07,0,7); g.fill();
     g.strokeStyle='#1b1464'; g.lineWidth=fr*.06; g.beginPath(); if(d>.5) g.arc(top[0],top[1]+fr*.3,fr*.18,Math.PI+.4,-.4); else g.arc(top[0],top[1]+fr*.1,fr*.2,.4,Math.PI-.4); g.stroke();
-    label(s.slump?'Sit up a little':'Sitting tall',x,H*.2,Math.min(W,H)*.08,s.slump?'#e8251a':'#2f7d3e');
+    if(!AR) label(s.slump?'Sit up a little':'Sitting tall',x,H*.2,Math.min(W,H)*.08,s.slump?'#e8251a':'#2f7d3e');
   },
+  fg(s){ label(s.slump?'Sit up a little':'Sitting tall',W/2,H*.2,Math.min(W,H)*.08,s.slump?'#e8251a':'#2f7d3e') },
   hud:s=>[['Time',fmt(s.t)],['Upright',Math.round(s.good/Math.max(1,s.tt)*100)+'%']],
   hudR:s=>[['Slouch alerts',s.alerts]],
   done:s=>s.t<=0,
@@ -883,9 +968,10 @@ function renderStats(){
 function renderLooks(){
   const p=me(); $('looks').style.display=p?'':'none'; if(!p) return;
   const curL=p.look||'none';
-  $('lookRow').innerHTML=LOOKS.map(([id,n])=>`<button data-l="${id}" aria-pressed="${id===curL}"><canvas data-lk="${id}" width="168" height="168"></canvas>${n}</button>`).join('');
-  $('lookRow').querySelectorAll('button').forEach(b=>b.onclick=()=>{ p.look=b.dataset.l; savePlayers(); renderLooks(); beep(760,.08,'triangle') });
-  $('lookRow').querySelectorAll('canvas').forEach(c=>{
+  for(const row of [$('lookRow'),$('tryRow')]){
+  row.innerHTML=LOOKS.map(([id,n])=>`<button data-l="${id}" aria-pressed="${id===curL}"><canvas data-lk="${id}" width="168" height="168"></canvas>${n}</button>`).join('');
+  row.querySelectorAll('button').forEach(b=>b.onclick=()=>{ p.look=b.dataset.l; savePlayers(); renderLooks(); beep(760,.08,'triangle'); });
+  row.querySelectorAll('canvas').forEach(c=>{
     const x=c.getContext('2d'), u=52, cx=84, cy=70;
     x.fillStyle='#120d4a'; x.fillRect(0,0,168,168);
     x.fillStyle='#8a95a8'; x.beginPath(); x.roundRect(28,120,112,60,[30,30,0,0]); x.fill();
@@ -893,11 +979,37 @@ function renderLooks(){
     x.fillStyle='#1b1464'; x.beginPath(); x.arc(cx-12,cy+4,3,0,7); x.arc(cx+12,cy+4,3,0,7); x.fill();
     drawLook(x,c.dataset.lk,{cx,cy,u,ang:0,eyes:[[-12,4],[12,4]],nose:[0,16],torso:[[136,124],[32,124],[28,168],[140,168]]});
   });
+  }
+  $('tryName').textContent=p.name+' as '+LOOKS.find(l=>l[0]===curL)[1];
 }
+/* dressing room: live camera mirror with the chosen look */
+let tryOn=false, tryRaf=0;
+const mir=$('mirror'), mc=mir.getContext('2d');
+async function openTry(){
+  if(!me()) return openModal();
+  tryOn=true; $('tryon').style.display='flex'; renderLooks();
+  if(!camOn){ $('tryMsg').textContent='Starting camera…'; await startCamera() }
+  $('tryMsg').textContent=camOn?'':'Turn on the camera to see yourself. You can still pick a look below.';
+  cancelAnimationFrame(tryRaf); tryRaf=requestAnimationFrame(tryLoop);
+}
+function tryLoop(now){
+  if(!tryOn) return;
+  const w=mir.width=640, h=mir.height=480;
+  mc.fillStyle='#120d4a'; mc.fillRect(0,0,w,h);
+  if(camOn&&video.readyState>=2){
+    track(now); mc.drawImage(video,0,0,w,h);
+    const lm=M.lms, look=me()?.look||'none';
+    if(lm&&look!=='none'){ const F=lookFrame(lm,i=>[lm[i].x*w,lm[i].y*h]); if(F) drawLook(mc,look,F) }
+    $('tryMsg').textContent = lm ? '' : 'Step into view so your face shows';
+  }
+  tryRaf=requestAnimationFrame(tryLoop);
+}
+function closeTry(){ tryOn=false; cancelAnimationFrame(tryRaf); $('tryon').style.display='none'; renderHome() }
+$('tryBtn').onclick=openTry; $('tryDone').onclick=closeTry;
 function renderHome(){ renderPlayer(); renderCards(); renderStats() }
 function renderCards(){
   const best=bestOf();
-  const card=([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span><span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`;
+  const card=([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span>${G.ar?'<span class="best" style="color:var(--sun)">You appear inside this game</span>':''}<span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`;
   const all=Object.entries(GAMES), move=all.filter(([,G])=>!G.desk), desk=all.filter(([,G])=>G.desk);
   $('cards').innerHTML=`<h2 class="sec">Get moving <small>standing, full body</small></h2><div class="grid">${move.map(card).join('')}</div>
    <h2 class="sec">At your desk <small>seated, head shoulders and arms</small></h2><div class="grid">${desk.map(card).join('')}</div>`;
@@ -947,7 +1059,10 @@ function loop(now){
     game.update(state,dt,now); state._dur=(state._dur||0)+dt;
     if(game.done(state)){ finish(); return }
   }
-  game.draw(state); drawStickers(dt);
+  AR = !!(prefs.ar && camOn && cutReady && game.ar && M.lms);
+  $('pip').style.visibility = AR ? 'hidden' : 'visible';
+  if(AR && game.ar==='full') M.hands=[15,16].filter(i=>(M.lms[i].visibility??1)>.5).map(i=>{ const [x,y]=mapFull(M.lms[i].x,M.lms[i].y); return {x:x/W,y:y/H} });
+  game.draw(state); if(AR){ drawMe(); game.fg?.(state) } drawStickers(dt);
   const box=a=>a.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
   $('hudL').innerHTML=box(game.hud(state)); $('hudR').innerHTML=box(game.hudR(state));
   raf=requestAnimationFrame(loop);
@@ -979,10 +1094,10 @@ function finish(){
 }
 function home(){ cancelAnimationFrame(raf); Music.stop(); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderHome() }
 $('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
-addEventListener('keydown',e=>{ if(e.code==='Escape'&&game) home() });
-soundUI(); renderHome(); if(!me()) openModal();
+addEventListener('keydown',e=>{ if(e.code==='Escape'){ if(tryOn) closeTry(); else if(game) home() } });
+soundUI(); arUI(); renderHome(); if(!me()) openModal();
 if(q.has('autoplay')) play(q.get('autoplay'));
-if(q.has('debug')) window.__dbg={drawSkeleton,players,me};
+if(q.has('debug')) window.__dbg={drawSkeleton,players,me,fake(lm,draw){ camOn=true; M.lms=lm; M.inView=M.upper=true; oc.clearRect(0,0,320,240); draw(oc); cutReady=true; }};
 </script>
 </body>
 </html>
