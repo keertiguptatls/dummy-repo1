@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move Arcade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#1b1464;--sun:#ffcf33;--pop:#ff4f7b;--mint:#2fe0b0;--ink:#fff;--card:#2a2280}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--sky);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Lilita One",Impact,sans-serif;font-weight:400;letter-spacing:.5px;line-height:1.05;margin:0}
+button{font:800 17px Nunito,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 22px;min-height:48px;cursor:pointer;background:var(--sun);color:#1b1464}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
+#home{position:fixed;inset:0;overflow:auto;padding:28px 18px 40px;background:radial-gradient(circle at 80% -10%,#ff4f7b55,transparent 45%),radial-gradient(circle at 0% 110%,#2fe0b044,transparent 50%),var(--sky)}
+.wrap{max-width:1100px;margin:0 auto}
+#home h1{font-size:clamp(40px,7vw,72px);color:var(--sun);text-shadow:4px 4px 0 var(--pop)}
+#home p.lead{max-width:640px;font-size:18px;opacity:.9;margin:12px 0 22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px}
+.card{background:var(--card);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:left;color:#fff;cursor:pointer;transition:transform .15s;border:0}
+.card:hover{transform:translateY(-4px)}
+.card canvas{width:100%;aspect-ratio:16/10;border-radius:14px;background:#120d4a}
+.card h2{font-size:28px}
+.card .how{font-size:15px;opacity:.85}
+.card .best{font-size:14px;color:var(--mint);font-weight:800}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#camState{font-weight:800}
+.tip{font-size:14px;opacity:.75;margin-top:18px}
+#stage{position:fixed;inset:0;display:none}
+#game{position:absolute;inset:0;width:100%;height:100%}
+#pip{position:absolute;right:14px;bottom:14px;width:min(30vw,280px);aspect-ratio:4/3;border-radius:16px;overflow:hidden;border:3px solid #fff;background:#000}
+#pip video,#pip canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#hud{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
+#hud .stat{background:#0008;border-radius:14px;padding:6px 14px;text-align:center}
+#hud .stat b{display:block;font:400 clamp(28px,5vw,46px)/1 "Lilita One",sans-serif;color:var(--sun)}
+#hud .stat span{font-size:13px;opacity:.85}
+#hud .row{display:flex;gap:10px;flex-wrap:wrap}
+#quit{position:absolute;left:14px;bottom:14px}
+#banner{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;width:90%}
+#banner .big{font-size:clamp(40px,9vw,96px);color:#fff;text-shadow:4px 4px 0 var(--pop)}
+#banner .sub{font-size:20px;font-weight:800;margin-top:8px;text-shadow:0 2px 6px #000}
+#bodyHint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--pop);padding:8px 16px;border-radius:12px;font-weight:800;display:none}
+#result{position:fixed;inset:0;display:none;place-items:center;background:#1b1464ee;padding:20px}
+#result .box{background:var(--card);border-radius:24px;padding:28px;max-width:520px;width:100%;text-align:center}
+#result h2{font-size:44px;color:var(--sun)}
+#resStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+#resStats div{background:#0003;border-radius:14px;padding:10px}
+#resStats b{display:block;font:400 34px/1.1 "Lilita One",sans-serif}
+#resStats span{font-size:14px;opacity:.8}
+.note{font-size:13px;opacity:.7}
+@media(prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head>
+<body>
+<section id="home">
+ <div class="wrap">
+  <h1>Move Arcade</h1>
+  <p class="lead">Workout games you play with your whole body. Your webcam watches your pose in real time, so every skip, step, jump and reach moves the game. Nothing leaves your computer.</p>
+  <div class="bar">
+   <button id="camBtn">Turn on camera</button>
+   <span id="camState">Camera off. You can still try a game with the keyboard.</span>
+  </div>
+  <div class="grid" id="cards"></div>
+  <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Keyboard practice: Space jumps, the left and right arrows step, and the mouse is your hand.</p>
+ </div>
+</section>
+
+<section id="stage">
+ <canvas id="game"></canvas>
+ <div id="hud"><div class="row" id="hudL"></div><div class="row" id="hudR"></div></div>
+ <div id="pip"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
+ <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
+ <div id="bodyHint">Step back so your whole body is in view</div>
+ <button id="quit" class="ghost">Stop</button>
+</section>
+
+<section id="result">
+ <div class="box">
+  <h2 id="resTitle">Nice work!</h2>
+  <div id="resStats"></div>
+  <p class="note" id="resNote"></p>
+  <div class="bar" style="justify-content:center">
+   <button id="again">Play again</button>
+   <button id="menu" class="ghost">All games</button>
+  </div>
+ </div>
+</section>
+
+<script type="module">
+const q = new URLSearchParams(location.search);
+const MP = q.get('mp') || 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MODEL = q.get('model') || 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const $ = id => document.getElementById(id);
+
+/* ---------- storage ---------- */
+const store = {
+  get(k, d){ try{ return JSON.parse(localStorage.getItem('moveArcade.'+k)) ?? d }catch{ return d } },
+  set(k, v){ try{ localStorage.setItem('moveArcade.'+k, JSON.stringify(v)) }catch{} }
+};
+
+/* ---------- sound ---------- */
+let actx;
+function beep(f=660, d=.08, type='square', vol=.08){
+  try{
+    actx ??= new AudioContext();
+    const o=actx.createOscillator(), g=actx.createGain();
+    o.type=type; o.frequency.value=f; g.gain.value=vol;
+    g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime+d);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime+d);
+  }catch{}
+}
+
+/* ---------- motion engine ---------- */
+// Turns pose landmarks into events: jump, step, and hand positions.
+const M = {
+  jumpThr:.07, lms:null, inView:false, torso:.25,
+  c:null, base:null, air:false, airT:0, lastJump:0, peak:0,
+  stepSide:0, steps:[], hands:[], onJump:null, onStep:null,
+  reset(){ this.base=null; this.c=null; this.air=false; this.steps=[]; this.stepSide=0 },
+  cadence(now){ this.steps=this.steps.filter(t=>now-t<5000); return this.steps.length<2?0:Math.round(this.steps.length*12) },
+  jump(now){ if(now-this.lastJump<180) return; this.lastJump=now; this.onJump?.() },
+  step(now){ this.steps.push(now); this.onStep?.() },
+  feed(lm, now){
+    this.lms=lm;
+    if(!lm){ this.inView=false; this.hands=[]; return }
+    const v=i=>(lm[i].visibility??1)>.5;
+    this.inView=[0,11,12,23,24,25,26].every(v) && (v(27)||v(28));
+    const sy=(lm[11].y+lm[12].y)/2, hy=(lm[23].y+lm[24].y)/2;
+    this.torso += ((hy-sy)-this.torso)*.1;
+    const T=Math.max(this.torso,.05);
+    // hands, mirrored so moving your right hand moves right on screen
+    this.hands=[15,16].filter(v).map(i=>({x:.5-(lm[i].x-.5)*1.35, y:.5+(lm[i].y-.5)*1.25}));
+    if(!this.inView) return;
+    // jump: body centre rises clearly above its standing level, then lands
+    const c=(sy+hy)/2;
+    this.c = this.c==null? c : this.c+(c-this.c)*.6;
+    if(this.base==null) this.base=this.c;
+    if(!this.air) this.base += (this.c-this.base)*(this.c>this.base?.3:.03);
+    const rise=(this.base-this.c)/T, knees=Math.abs(lm[25].y-lm[26].y)/T;
+    if(!this.air && rise>this.jumpThr && knees<.25){ this.air=true; this.airT=now; this.peak=rise }
+    else if(this.air){
+      this.peak=Math.max(this.peak,rise);
+      if(rise<this.jumpThr*.4){ this.air=false; this.jump(now) }
+      else if(now-this.airT>1000){ this.air=false; this.base=this.c }
+    }
+    // step: knees take turns being higher (walking or running in place)
+    const d=(lm[25].y-lm[26].y)/T, thr=.09;
+    const side = d>thr?1 : d<-thr?-1 : 0;
+    if(side && side!==this.stepSide){ this.stepSide=side; this.step(now) }
+  }
+};
+
+/* keyboard and mouse practice mode */
+addEventListener('keydown',e=>{
+  if(!game) return;
+  if(e.code==='Space'){ e.preventDefault(); M.jump(performance.now()) }
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight'){ e.preventDefault(); if(!e.repeat) M.step(performance.now()) }
+});
+let mouseHand=null;
+addEventListener('pointermove',e=>{ mouseHand={x:e.clientX/innerWidth,y:e.clientY/innerHeight} });
+
+/* ---------- camera + pose ---------- */
+let landmarker=null, camOn=false, lastVT=-1;
+const video=$('video'), skel=$('skel'), sk=skel.getContext('2d');
+async function startCamera(){
+  const s=$('camState'); $('camBtn').disabled=true;
+  try{
+    s.textContent='Asking for camera…';
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
+    video.srcObject=stream; await video.play();
+    s.textContent='Loading the pose model (about 6 MB, first time only)…';
+    const {PoseLandmarker,FilesetResolver}=await import(MP+'/vision_bundle.mjs');
+    const fs=await FilesetResolver.forVisionTasks(MP+'/wasm');
+    const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
+    try{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('GPU')) }
+    catch{ landmarker=await PoseLandmarker.createFromOptions(fs,opts('CPU')) }
+    camOn=true; s.textContent='Camera ready. Pick a game!';
+    $('camBtn').textContent='Camera on';
+  }catch(err){
+    console.error(err); $('camBtn').disabled=false;
+    s.textContent = err.name==='NotAllowedError' ? 'Camera blocked. Allow it in the browser address bar and try again.' : 'Camera could not start: '+(err.message||err.name);
+  }
+}
+$('camBtn').onclick=startCamera;
+
+function track(now){
+  if(!camOn||video.readyState<2||video.currentTime===lastVT) return;
+  lastVT=video.currentTime;
+  const r=landmarker.detectForVideo(video,now);
+  const lm=r.landmarks?.[0]||null;
+  M.feed(lm,now); drawSkeleton(lm);
+}
+const BONES=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+function drawSkeleton(lm){
+  const w=skel.width=skel.clientWidth, h=skel.height=skel.clientHeight;
+  sk.clearRect(0,0,w,h); if(!lm) return;
+  // match object-fit:cover of a 4:3 video
+  const vw=video.videoWidth||640, vh=video.videoHeight||480, s=Math.max(w/vw,h/vh), ox=(w-vw*s)/2, oy=(h-vh*s)/2;
+  const P=i=>[lm[i].x*vw*s+ox, lm[i].y*vh*s+oy];
+  sk.lineWidth=4; sk.strokeStyle=M.air?'#ffcf33':'#2fe0b0'; sk.lineCap='round';
+  for(const [a,b] of BONES){ sk.beginPath(); sk.moveTo(...P(a)); sk.lineTo(...P(b)); sk.stroke() }
+}
+
+/* ---------- drawing helpers ---------- */
+const cv=$('game'), g=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function fit(){ DPR=Math.min(devicePixelRatio||1,2); W=cv.clientWidth; H=cv.clientHeight; cv.width=W*DPR; cv.height=H*DPR; g.setTransform(DPR,0,0,DPR,0,0) }
+addEventListener('resize',()=>game&&fit());
+
+function person(ctx,x,y,s,{lift=0,phase=0,color='#ff4f7b',arms=0}={}){
+  // a friendly round athlete; y is the feet line
+  const fy=y-lift, sw=Math.sin(phase);
+  ctx.save(); ctx.lineCap='round'; ctx.lineWidth=s*.13; ctx.strokeStyle='#1b1464';
+  const hip=[x,fy-s*.55], sh=[x,fy-s*1.05];
+  ctx.beginPath(); ctx.moveTo(...hip); ctx.lineTo(x+sw*s*.22,fy-(sw>0?s*.12:0)); ctx.moveTo(...hip); ctx.lineTo(x-sw*s*.22,fy-(sw<0?s*.12:0)); ctx.stroke();
+  ctx.strokeStyle=color; ctx.lineWidth=s*.3; ctx.beginPath(); ctx.moveTo(...hip); ctx.lineTo(...sh); ctx.stroke();
+  ctx.lineWidth=s*.11; ctx.strokeStyle='#ffd7b5';
+  const ay=arms? -s*.35 : s*.3;
+  ctx.beginPath(); ctx.moveTo(...sh); ctx.lineTo(x-s*.32-sw*s*.1,sh[1]+ay); ctx.moveTo(...sh); ctx.lineTo(x+s*.32+sw*s*.1,sh[1]+ay); ctx.stroke();
+  ctx.fillStyle='#ffd7b5'; ctx.beginPath(); ctx.arc(x,fy-s*1.35,s*.22,0,7); ctx.fill();
+  ctx.fillStyle='#1b1464'; ctx.beginPath(); ctx.arc(x,fy-s*1.42,s*.22,Math.PI,0); ctx.fill();
+  ctx.fillStyle=color; ctx.fillRect(x-s*.24,fy-s*1.47,s*.48,s*.06);
+  ctx.restore();
+}
+function sky(top,bot){ const gr=g.createLinearGradient(0,0,0,H); gr.addColorStop(0,top); gr.addColorStop(1,bot); g.fillStyle=gr; g.fillRect(0,0,W,H) }
+function hills(off,y,col,amp,len){ g.fillStyle=col; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W+20;x+=20) g.lineTo(x,y+Math.sin((x+off)/len)*amp); g.lineTo(W,H); g.fill() }
+
+/* ---------- games ---------- */
+const GAMES = {
+ rope:{
+  name:'Rope Skip', color:'#ffcf33', jumpThr:.07,
+  how:'Skip in place. Every jump is counted, with a combo for steady rhythm. 60 seconds.',
+  best:s=>s.jumps, bestLabel:'jumps',
+  init(){ return {t:60, jumps:0, combo:0, bestCombo:0, last:0, ropeA:0, hop:0, pops:[]} },
+  jump(s,now){
+    s.combo = now-s.last<1100 ? s.combo+1 : 1; s.last=now; s.jumps++; s.hop=1;
+    s.bestCombo=Math.max(s.bestCombo,s.combo); beep(500+Math.min(s.combo,30)*15,.06);
+    if(s.combo%10===0){ s.pops.push({txt:s.combo+' combo!',t:1}); beep(990,.15,'triangle') }
+  },
+  update(s,dt,now){ s.t-=dt; s.ropeA += (now-s.last<1100? 9 : 3)*dt; s.hop=Math.max(0,s.hop-dt*5); if(now-s.last>1500) s.combo=0 },
+  draw(s){
+    sky('#ff9a5a','#ffcf33'); hills(0,H*.78,'#ff4f7b55',8,90);
+    g.fillStyle='#ff4f7b'; g.fillRect(0,H*.82,W,H);
+    const sz=Math.min(W,H)*.22, x=W/2, y=H*.82, lift=Math.sin(s.hop*Math.PI)*sz*.25;
+    // rope: an ellipse swinging around the jumper
+    const a=s.ropeA, ry=sz*1.1, front=Math.cos(a)>0;
+    const rope=()=>{ g.strokeStyle='#fff'; g.lineWidth=5; g.beginPath(); g.ellipse(x,y-sz*.75-lift,sz*.55,ry*Math.abs(Math.cos(a))+8,0,Math.sin(a)>0?0:Math.PI,Math.sin(a)>0?Math.PI:Math.PI*2); g.stroke() };
+    if(!front) rope();
+    person(g,x,y,sz,{lift,phase:0,color:'#ff4f7b'});
+    if(front) rope();
+    g.fillStyle='#fff'; g.font=`400 ${sz*.9}px "Lilita One"`; g.textAlign='center'; g.fillText(s.jumps,x,H*.3);
+    s.pops=s.pops.filter(p=>(p.t-=.016)>0);
+    for(const p of s.pops){ g.globalAlpha=p.t; g.fillStyle='#1b1464'; g.font=`400 ${sz*.35}px "Lilita One"`; g.fillText(p.txt,x,H*.42-(1-p.t)*40); g.globalAlpha=1 }
+  },
+  hud:s=>[['Time',Math.ceil(s.t)],['Combo',s.combo]],
+  hudR:s=>[['Jumps/min',Math.round(s.jumps/Math.max(1,60-s.t)*60)]],
+  done:s=>s.t<=0,
+  result:s=>({title:s.jumps+' skips!',stats:[['Jumps',s.jumps],['Best combo',s.bestCombo],['Jumps per minute',s.jumps],['Est. calories',Math.round(s.jumps*.11)]]})
+ },
+ trail:{
+  name:'Trail Run', color:'#2fe0b0', jumpThr:.2,
+  how:'Walk or run in place. Your step rate sets your speed along the trail. Reach flags every 100 m. 2 minutes.',
+  best:s=>Math.round(s.dist), bestLabel:'m',
+  init(){ return {t:120, steps:0, dist:0, speed:0, off:0, flags:0, bob:0, phase:0} },
+  step(s){ s.steps++; beep(320,.03,'sine',.05) },
+  update(s,dt,now){
+    s.t-=dt; const cad=M.cadence(now), target=cad*.75/60*1.4; // metres per second, livelier than real
+    s.speed += (target-s.speed)*Math.min(1,dt*2); s.dist+=s.speed*dt; s.off+=s.speed*dt*60; s.phase+=s.speed*dt*3;
+    const f=Math.floor(s.dist/100); if(f>s.flags){ s.flags=f; beep(880,.2,'triangle'); banner(f*100+' m!','',900) }
+    s.cad=cad;
+  },
+  draw(s){
+    sky('#6ad1ff','#d9f6ff'); g.fillStyle='#ffcf33'; g.beginPath(); g.arc(W*.82,H*.2,Math.min(W,H)*.08,0,7); g.fill();
+    hills(s.off*.2,H*.55,'#8fd18a',30,160); hills(s.off*.5,H*.66,'#4caf6a',22,110);
+    g.fillStyle='#d9a066'; g.fillRect(0,H*.78,W,H);
+    g.fillStyle='#c38a52'; for(let i=0;i<14;i++){ const x=((i*130-s.off)%(W+130)+W+130)%(W+130)-60; g.fillRect(x,H*.84,40,6) }
+    // next flag
+    const toFlag=(s.flags+1)*100-s.dist, fx=W*.35+toFlag*12;
+    if(fx<W+40){ g.fillStyle='#1b1464'; g.fillRect(fx,H*.6,5,H*.18); g.fillStyle='#ff4f7b'; g.beginPath(); g.moveTo(fx+5,H*.6); g.lineTo(fx+50,H*.63); g.lineTo(fx+5,H*.66); g.fill() }
+    const sz=Math.min(W,H)*.2;
+    person(g,W*.35,H*.8,sz,{phase:s.phase,lift:Math.abs(Math.sin(s.phase))*sz*.06*Math.min(1,s.speed),color:'#2fe0b0'});
+    const mode=s.cad>=150?'Running':s.cad>=110?'Jogging':s.cad>=40?'Walking':'Standing';
+    g.fillStyle='#1b1464'; g.font=`400 ${sz*.45}px "Lilita One"`; g.textAlign='center'; g.fillText(mode,W*.5,H*.32);
+  },
+  hud:s=>[['Time',fmt(s.t)],['Distance',Math.round(s.dist)+' m']],
+  hudR:s=>[['Steps/min',s.cad||0],['Steps',s.steps]],
+  done:s=>s.t<=0,
+  result:s=>({title:Math.round(s.dist)+' m on the trail',stats:[['Steps',s.steps],['Flags',s.flags],['Avg steps/min',Math.round(s.steps/2)],['Est. calories',Math.round(s.steps*.06)]]})
+ },
+ hurdle:{
+  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12,
+  how:'Run in place to move, then jump high to clear each hurdle. Three trips and the race is over.',
+  best:s=>s.cleared, bestLabel:'hurdles',
+  init(){ return {lives:3, cleared:0, dist:0, speed:0, off:0, hurdles:[30], hop:0, phase:0, trip:0, steps:0} },
+  step(s){ s.steps++ },
+  jump(s){ if(s.hop<=0){ s.hop=1; beep(700,.08,'triangle') } },
+  update(s,dt,now){
+    const cad=M.cadence(now), target=Math.max(1.2,cad/60*1.6);
+    s.speed += (target-s.speed)*Math.min(1,dt*2); s.dist+=s.speed*dt; s.off+=s.speed*dt*60; s.phase+=s.speed*dt*3;
+    s.hop=Math.max(0,s.hop-dt*1.6); s.trip=Math.max(0,s.trip-dt);
+    for(const h of s.hurdles){
+      if(!h.done && s.dist>=h.at){
+        h.done=true;
+        if(s.hop>.15){ s.cleared++; beep(980,.12,'triangle') } else { s.lives--; s.trip=1; beep(140,.3,'sawtooth',.1) }
+      }
+    }
+    s.hurdles=s.hurdles.map(h=>typeof h==='number'?{at:h}:h).filter(h=>h.at>s.dist-10);
+    const last=s.hurdles.at(-1)?.at??s.dist; if(last<s.dist+60) s.hurdles.push({at:last+12+Math.random()*14});
+  },
+  draw(s){
+    sky('#2a2280','#ff4f7b'); hills(s.off*.3,H*.62,'#1b1464aa',25,140);
+    g.fillStyle='#e85d3a'; g.fillRect(0,H*.78,W,H); g.fillStyle='#fff8';
+    for(let i=0;i<3;i++) g.fillRect(0,H*(.82+i*.05),W,3);
+    const px=W*.3, scale=W/22, sz=Math.min(W,H)*.18;
+    for(const h of s.hurdles){ const x=px+(h.at-s.dist)*scale; if(x<-50||x>W+50) continue;
+      g.fillStyle=h.done&&s.trip>0?'#999':'#fff'; g.fillRect(x-4,H*.78-sz*.5,8,sz*.5); g.fillStyle='#ffcf33'; g.fillRect(x-sz*.25,H*.78-sz*.5,sz*.5,sz*.12) }
+    const lift=Math.sin(s.hop*Math.PI)*sz*.7;
+    g.save(); if(s.trip>0){ g.translate(px,H*.78); g.rotate(-.5*s.trip); g.translate(-px,-H*.78) }
+    person(g,px,H*.78,sz,{lift,phase:s.phase,color:'#ffcf33',arms:s.hop>0});
+    g.restore();
+    const next=s.hurdles.find(h=>!h.done);
+    if(next && next.at-s.dist<4 && s.hop<=0){ g.fillStyle='#fff'; g.font=`400 ${sz*.45}px "Lilita One"`; g.textAlign='center'; g.fillText('JUMP!',W/2,H*.3) }
+  },
+  hud:s=>[['Hurdles',s.cleared],['Lives','♥'.repeat(Math.max(0,s.lives))||'0']],
+  hudR:s=>[['Distance',Math.round(s.dist)+' m']],
+  done:s=>s.lives<=0,
+  result:s=>({title:s.cleared+' hurdles cleared',stats:[['Hurdles',s.cleared],['Distance',Math.round(s.dist)+' m'],['Steps',s.steps],['Est. calories',Math.round(s.steps*.07+s.cleared*.3)]]})
+ },
+ stars:{
+  name:'Star Catch', color:'#b28cff', jumpThr:.12,
+  how:'Reach out and touch falling stars with your hands. Gold stars float up high: stretch or jump to get them. 60 seconds.',
+  best:s=>s.score, bestLabel:'points',
+  init(){ return {t:60, score:0, caught:0, missed:0, items:[], spawn:0, bursts:[]} },
+  update(s,dt){
+    s.t-=dt; s.spawn-=dt;
+    if(s.spawn<=0){ s.spawn=.7+Math.random()*.5; const gold=Math.random()<.2;
+      s.items.push({x:.12+Math.random()*.76, y:gold?.08+Math.random()*.1:-.05, vy:gold?0:.12+Math.random()*.08, gold, life:gold?3:9}) }
+    const hands=M.hands.length?M.hands:(camOn?[]:mouseHand?[mouseHand]:[]);
+    for(const it of s.items){
+      it.y+=it.vy*dt; it.life-=dt;
+      for(const h of hands){ if(Math.hypot((h.x-it.x)*W/H,h.y-it.y)<.08){ it.hit=true } }
+      if(it.hit){ s.score+=it.gold?3:1; s.caught++; s.bursts.push({x:it.x,y:it.y,t:1,gold:it.gold}); beep(it.gold?1200:880,.1,'triangle') }
+      else if(it.y>1.05||it.life<=0){ it.gone=true; s.missed++ }
+    }
+    s.items=s.items.filter(i=>!i.hit&&!i.gone); s.hands=hands;
+  },
+  draw(s){
+    sky('#120d4a','#3b2aa8');
+    g.fillStyle='#fff3'; for(let i=0;i<60;i++){ g.fillRect((i*97)%W,(i*53)%H,2,2) }
+    const r=Math.min(W,H)*.05;
+    for(const it of s.items) star(it.x*W,it.y*H,r*(it.gold?1.3:1),it.gold?'#ffcf33':'#fff');
+    s.bursts=s.bursts.filter(b=>(b.t-=.03)>0);
+    for(const b of s.bursts){ g.globalAlpha=b.t; g.strokeStyle=b.gold?'#ffcf33':'#2fe0b0'; g.lineWidth=4; g.beginPath(); g.arc(b.x*W,b.y*H,r*(2-b.t)*1.4,0,7); g.stroke(); g.globalAlpha=1 }
+    for(const h of s.hands||[]){ g.fillStyle='#2fe0b0aa'; g.beginPath(); g.arc(h.x*W,h.y*H,r*.9,0,7); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke() }
+  },
+  hud:s=>[['Time',Math.ceil(s.t)],['Score',s.score]],
+  hudR:s=>[['Caught',s.caught]],
+  done:s=>s.t<=0,
+  result:s=>({title:s.score+' points',stats:[['Stars caught',s.caught],['Missed',s.missed],['Score',s.score],['Catch rate',Math.round(s.caught/Math.max(1,s.caught+s.missed)*100)+'%']]})
+ }
+};
+GAMES.volley={
+  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12,
+  how:'Keep the volleyball in the air by smacking it up with either hand. It gets faster as the rally grows. Three drops and you are out.',
+  best:s=>s.best, bestLabel:'hit rally',
+  init(){ return {lives:3, hits:0, rally:0, best:0, ball:{x:.5,y:.15,vx:.05,vy:0}, wait:1, spin:0, flash:0} },
+  update(s,dt){
+    const b=s.ball, grav=.55+Math.min(s.rally,30)*.02;
+    s.flash=Math.max(0,s.flash-dt*3);
+    if(s.wait>0){ s.wait-=dt; return }
+    b.vy+=grav*dt; b.x+=b.vx*dt; b.y+=b.vy*dt; s.spin+=b.vx*dt*20;
+    if(b.x<.06||b.x>.94){ b.vx*=-1; b.x=Math.min(.94,Math.max(.06,b.x)) }
+    if(b.y<.05&&b.vy<0){ b.vy*=-.5 }
+    const hands=M.hands.length?M.hands:(camOn?[]:mouseHand?[mouseHand]:[]);
+    s.hands=hands;
+    if(b.vy>0) for(const h of hands){
+      if(Math.hypot((h.x-b.x)*W/H,h.y-b.y)<.1){
+        b.vy=-(.85+Math.random()*.2+Math.min(s.rally,30)*.012); b.vx=(b.x-h.x)*6+(Math.random()-.5)*.25;
+        s.hits++; s.rally++; s.best=Math.max(s.best,s.rally); s.flash=1; beep(420+Math.min(s.rally,20)*25,.08,'triangle'); break
+      }
+    }
+    if(b.y>1.08){ s.lives--; s.rally=0; beep(140,.3,'sawtooth',.1); Object.assign(b,{x:.3+Math.random()*.4,y:.15,vx:(Math.random()-.5)*.2,vy:0}); s.wait=1.2 }
+  },
+  draw(s){
+    sky('#4fc3f7','#ffe0a3'); g.fillStyle='#f2c879'; g.fillRect(0,H*.82,W,H);
+    g.fillStyle='#fff'; g.fillRect(W*.5-3,H*.5,6,H*.32); g.fillStyle='#ffffff99';
+    for(let i=0;i<6;i++) g.fillRect(W*.5-60,H*.5+i*12,120,3);
+    const r=Math.min(W,H)*.065, b=s.ball, x=b.x*W, y=b.y*H;
+    g.fillStyle='#0002'; g.beginPath(); g.ellipse(x,H*.84,r*(1.2-Math.min(1,b.y)*.5),r*.25,0,0,7); g.fill();
+    g.save(); g.translate(x,y); g.rotate(s.spin);
+    g.fillStyle='#fff'; g.beginPath(); g.arc(0,0,r,0,7); g.fill();
+    g.strokeStyle='#2a6fdb'; g.lineWidth=r*.16; g.lineCap='round';
+    for(const a of [0,2.09,4.19]){ g.beginPath(); g.moveTo(0,0); g.quadraticCurveTo(Math.cos(a+.6)*r*.8,Math.sin(a+.6)*r*.8,Math.cos(a)*r*.98,Math.sin(a)*r*.98); g.stroke() }
+    g.strokeStyle='#1b1464'; g.lineWidth=2; g.beginPath(); g.arc(0,0,r,0,7); g.stroke();
+    g.restore();
+    if(s.flash){ g.globalAlpha=s.flash; g.strokeStyle='#fff'; g.lineWidth=5; g.beginPath(); g.arc(x,y,r*(2.2-s.flash),0,7); g.stroke(); g.globalAlpha=1 }
+    for(const h of s.hands||[]){ g.fillStyle='#ff4f7baa'; g.beginPath(); g.arc(h.x*W,h.y*H,r*.8,0,7); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke() }
+    if(s.rally>1){ g.fillStyle='#1b1464'; g.font=`400 ${r*1.4}px "Lilita One"`; g.textAlign='center'; g.fillText(s.rally+' rally',W/2,H*.3) }
+  },
+  hud:s=>[['Hits',s.hits],['Lives','♥'.repeat(Math.max(0,s.lives))||'0']],
+  hudR:s=>[['Best rally',s.best]],
+  done:s=>s.lives<=0,
+  result:s=>({title:'Best rally: '+s.best,stats:[['Total hits',s.hits],['Best rally',s.best],['Drops',3],['Est. calories',Math.round(s.hits*.15)]]})
+};
+function star(x,y,r,col){ g.fillStyle=col; g.beginPath(); for(let i=0;i<10;i++){ const a=i*Math.PI/5-Math.PI/2, rr=i%2?r*.45:r; g.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr) } g.fill() }
+const fmt=t=>{ t=Math.max(0,Math.ceil(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0') };
+
+/* ---------- menu ---------- */
+function renderCards(){
+  const best=store.get('best',{});
+  $('cards').innerHTML=Object.entries(GAMES).map(([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span><span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`).join('');
+  document.querySelectorAll('.card').forEach(b=>b.onclick=()=>play(b.dataset.g));
+  document.querySelectorAll('canvas[data-p]').forEach(c=>preview(c,c.dataset.p));
+}
+function preview(c,k){
+  const w=c.width=c.clientWidth*2, h=c.height=c.clientHeight*2, x=c.getContext('2d'), G=GAMES[k];
+  x.fillStyle=G.color+'33'; x.fillRect(0,0,w,h); x.fillStyle=G.color; x.fillRect(0,h*.8,w,h);
+  person(x,w/2,h*.8,h*.42,{lift:k==='rope'||k==='hurdle'?h*.08:0,phase:k==='trail'?1:0,color:G.color,arms:k==='stars'});
+  if(k==='rope'){ x.strokeStyle='#fff'; x.lineWidth=5; x.beginPath(); x.ellipse(w/2,h*.48,h*.24,h*.38,0,0,Math.PI*2); x.stroke() }
+  if(k==='hurdle'){ x.fillStyle='#fff'; x.fillRect(w*.72,h*.62,8,h*.18); x.fillRect(w*.66,h*.6,w*.13,10) }
+  if(k==='volley'){ x.fillStyle='#fff'; x.beginPath(); x.arc(w*.62,h*.2,h*.08,0,7); x.fill(); x.strokeStyle='#2a6fdb'; x.lineWidth=4; x.stroke() }
+  if(k==='stars'){ x.fillStyle='#ffcf33'; [[.25,.25],[.72,.18],[.6,.4]].forEach(([a,b])=>{ x.beginPath(); for(let i=0;i<10;i++){ const t=i*Math.PI/5-Math.PI/2, r=i%2?h*.03:h*.07; x.lineTo(a*w+Math.cos(t)*r,b*h+Math.sin(t)*r) } x.fill() }) }
+}
+
+/* ---------- game loop ---------- */
+let game=null, key='', state=null, phase='', phaseT=0, prev=0, raf=0;
+function banner(big,sub='',ms=0){ $('bannerBig').textContent=big; $('bannerSub').textContent=sub; if(ms){ clearTimeout(banner.t); banner.t=setTimeout(()=>{$('bannerBig').textContent='';$('bannerSub').textContent=''},ms) } }
+function play(k){
+  key=k; game=GAMES[k]; state=game.init(); M.reset(); M.jumpThr=game.jumpThr;
+  M.onJump=()=>{ if(phase==='play') game.jump?.(state,performance.now()) };
+  M.onStep=()=>{ if(phase==='play') game.step?.(state,performance.now()) };
+  $('home').style.display='none'; $('result').style.display='none'; $('stage').style.display='block';
+  $('pip').style.display=camOn?'block':'none'; fit();
+  phase='count'; phaseT=3.99; prev=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(loop);
+}
+function loop(now){
+  const dt=Math.min(.05,(now-prev)/1000); prev=now;
+  track(now);
+  $('bodyHint').style.display = camOn && !M.inView ? 'block':'none';
+  if(phase==='count'){
+    // wait for the body to be in view before counting down
+    if(camOn && !M.inView) { phaseT=3.99; banner('Get ready','Stand back so your head and feet show in the camera') }
+    else { phaseT-=dt; banner(phaseT>1?String(Math.floor(phaseT)):'Go!', camOn?'':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
+    if(phaseT<=0){ phase='play'; banner('','') }
+  } else if(phase==='play'){
+    game.update(state,dt,now);
+    if(game.done(state)){ finish(); return }
+  }
+  game.draw(state);
+  const box=a=>a.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  $('hudL').innerHTML=box(game.hud(state)); $('hudR').innerHTML=box(game.hudR(state));
+  raf=requestAnimationFrame(loop);
+}
+function finish(){
+  phase='done'; banner('','');
+  const r=game.result(state), score=game.best(state), best=store.get('best',{});
+  const isBest = best[key]==null || score>best[key];
+  if(isBest){ best[key]=score; store.set('best',best) }
+  const log=store.get('log',[]); log.push({game:key,score,date:new Date().toLocaleString()}); store.set('log',log.slice(-200));
+  $('resTitle').textContent=r.title;
+  $('resStats').innerHTML=r.stats.map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('resNote').textContent=(isBest?'New personal best! ':'Best: '+best[key]+' '+game.bestLabel+'. ')+'Calories are a rough estimate.';
+  $('result').style.display='grid'; beep(660,.15,'triangle'); setTimeout(()=>beep(990,.25,'triangle'),160);
+}
+function home(){ cancelAnimationFrame(raf); game=null; phase=''; $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderCards() }
+$('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
+addEventListener('keydown',e=>{ if(e.code==='Escape'&&game) home() });
+renderCards();
+if(q.has('autoplay')) play(q.get('autoplay'));
+</script>
+</body>
+</html>
