@@ -114,6 +114,7 @@ h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
   <div class="bar">
    <button id="camBtn">Turn on camera</button>
    <button id="arBtn" class="ghost"></button>
+   <button id="vcBtn" class="ghost"></button>
    <button id="sndBtn" class="ghost ico"></button>
    <button id="musBtn" class="ghost ico"></button>
    <span id="camState">Camera off. You can still try a game with the keyboard.</span>
@@ -130,7 +131,7 @@ h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
  <div id="pip" title="Tap to make the mirror bigger or smaller"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
  <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
  <div id="bodyHint">Step back so your whole body is in view</div>
- <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="arBtn2"></button><button id="sndBtn2" class="ico"></button><button id="musBtn2" class="ico"></button><button id="quit">Stop</button></div>
+ <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="arBtn2"></button><button id="vcBtn2"></button><button id="sndBtn2" class="ico"></button><button id="musBtn2" class="ico"></button><button id="quit">Stop</button></div>
 </section>
 
 <section id="tryon">
@@ -249,6 +250,29 @@ const Music={timer:0, next:0, i:0, bpm:116, style:'pop', bus:null,
     if(MEL[s]!=null&&loop%2) this.tone(K+24+MEL[s],t,.25,{type:'sine',vol:.025});
   }
 };
+/* ---------- voice coach: spoken instructions while you play ---------- */
+prefs.voice=store.get('voice',true);
+let voicePick=null, lastSay=0, lastText='';
+function pickVoice(){
+  const vs=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)); if(!vs.length) return null;
+  return vs.find(v=>/samantha|google us english|aria|jenny|zira|female/i.test(v.name))||vs.find(v=>/en-US/i.test(v.lang))||vs[0];
+}
+try{ speechSynthesis.onvoiceschanged=()=>{ voicePick=pickVoice() } }catch{}
+function say(text,{urgent=false,gap=1.6}={}){
+  if(!prefs.voice||!('speechSynthesis' in window)) return;
+  const now=performance.now()/1000;
+  if(!urgent && (now-lastSay<gap || speechSynthesis.speaking)) return;
+  if(text===lastText && now-lastSay<4 && !urgent) return;
+  try{
+    if(urgent) speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text); voicePick ??= pickVoice(); if(voicePick) u.voice=voicePick;
+    u.rate=1.05; u.pitch=1.25; u.volume=1;
+    const bus=Music.bus?.out; if(bus){ bus.gain.setTargetAtTime(.35,actx.currentTime,.05); u.onend=u.onerror=()=>bus.gain.setTargetAtTime(.9,actx.currentTime,.2) }
+    speechSynthesis.speak(u); lastSay=now; lastText=text;
+  }catch{}
+}
+const pick=a=>a[Math.random()*a.length|0];
+function voiceUI(){ for(const id of ['vcBtn','vcBtn2']){ $(id).textContent=prefs.voice?'Voice coach: on':'Voice coach: off'; $(id).setAttribute('aria-pressed',prefs.voice) } }
 const SVG_SND=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>${on?'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;
 const SVG_MUS=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="17" cy="16" r="3" fill="currentColor"/>${on?'':'<path d="M3 3l18 18"/>'}</svg>`;
 function soundUI(){
@@ -694,17 +718,17 @@ function hills(off,y,col,amp,len){ g.fillStyle=col; g.beginPath(); g.moveTo(0,H)
 /* ---------- games ---------- */
 const GAMES = {
  rope:{
-  name:'Rope Skip', color:'#ffcf33', jumpThr:.07, music:'fast', ar:'full',
+  name:'Rope Skip', intro:'Start skipping! Nice little jumps.', color:'#ffcf33', jumpThr:.07, music:'fast', ar:'full',
   how:'Skip in place. Every jump is counted, with a combo for steady rhythm. 60 seconds.',
   best:s=>s.jumps, bestLabel:'jumps',
   init(){ return {t:60, jumps:0, combo:0, bestCombo:0, last:0, ropeA:0, hop:0, pops:[]} },
   jump(s,now){
     s.combo = now-s.last<1100 ? s.combo+1 : 1; s.last=now; s.jumps++; s.hop=1;
     s.bestCombo=Math.max(s.bestCombo,s.combo); beep(500+Math.min(s.combo,30)*15,.06);
-    if(s.combo%10===0){ s.pops.push({txt:s.combo+' combo!',t:1}); beep(990,.15,'triangle'); pop(['🤩','🏆','🚀']) }
+    if(s.combo%10===0){ s.pops.push({txt:s.combo+' combo!',t:1}); beep(990,.15,'triangle'); pop(['🤩','🏆','🚀']); say(s.combo+' in a row! '+pick(['Keep going!','Awesome!','You are on fire!'])) }
     else if(Math.random()<.3) pop(['🔥','⚡','💥','👟'],.5,.55);
   },
-  update(s,dt,now){ s.t-=dt; s.ropeA += (now-s.last<1100? 9 : 3)*dt; s.hop=Math.max(0,s.hop-dt*5); if(now-s.last>1500) s.combo=0 },
+  update(s,dt,now){ s.t-=dt; if(s.last&&now-s.last>3500&&s.t<57) say(pick(['Keep jumping!','Jump, jump, jump!','Don\'t stop now!']),{gap:5}); s.ropeA += (now-s.last<1100? 9 : 3)*dt; s.hop=Math.max(0,s.hop-dt*5); if(now-s.last>1500) s.combo=0 },
   draw(s){
     sky('#ff9a5a','#ffcf33'); hills(0,H*.78,'#ff4f7b55',8,90);
     g.fillStyle='#ff4f7b'; g.fillRect(0,H*.82,W,H);
@@ -728,7 +752,7 @@ const GAMES = {
   result:s=>({title:s.jumps+' skips!',stats:[['Jumps',s.jumps],['Best combo',s.bestCombo],['Jumps per minute',s.jumps],['Est. calories',Math.round(s.jumps*.11)]]})
  },
  trail:{
-  name:'Trail Run', color:'#2fe0b0', jumpThr:.2, music:'pop', ar:'actor',
+  name:'Trail Run', intro:'Walk or run in place. Lift those knees!', color:'#2fe0b0', jumpThr:.2, music:'pop', ar:'actor',
   actor:()=>({x:W*.35,y:H*.82,h:Math.min(W,H)*.42}),
   how:'Walk or run in place. Your step rate sets your speed along the trail. Reach flags every 100 m. 2 minutes.',
   best:s=>Math.round(s.dist), bestLabel:'m',
@@ -737,7 +761,9 @@ const GAMES = {
   update(s,dt,now){
     s.t-=dt; const cad=M.cadence(now), target=cad*.75/60*1.4; // metres per second, livelier than real
     s.speed += (target-s.speed)*Math.min(1,dt*2); s.dist+=s.speed*dt; s.off+=s.speed*dt*60; s.phase+=s.speed*dt*3;
-    const f=Math.floor(s.dist/100); if(f>s.flags){ s.flags=f; beep(880,.2,'triangle'); banner(f*100+' m!','',900); pop(['🏁','🎉','🥳']) }
+    const f=Math.floor(s.dist/100); if(f>s.flags){ s.flags=f; beep(880,.2,'triangle'); banner(f*100+' m!','',900); pop(['🏁','🎉','🥳']); say(f*100+' metres! '+pick(['Great running!','Keep it up!'])) }
+    if(s.mode0!==(cad>=150?3:cad>=110?2:cad>=40?1:0)){ const m=cad>=150?3:cad>=110?2:cad>=40?1:0; if(s.mode0!=null&&m>s.mode0) say(['','Nice walking!','Now you are jogging!','You are running! Super fast!'][m]); s.mode0=m }
+    if(cad===0&&s.t<115) say(pick(['Keep moving those feet!','Lift your knees!']),{gap:6});
     s.cad=cad;
   },
   draw(s){
@@ -759,7 +785,7 @@ const GAMES = {
   result:s=>({title:Math.round(s.dist)+' m on the trail',stats:[['Steps',s.steps],['Flags',s.flags],['Avg steps/min',Math.round(s.steps/2)],['Est. calories',Math.round(s.steps*.06)]]})
  },
  hurdle:{
-  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12, music:'fast', ar:'actor',
+  name:'Hurdle Dash', intro:'Run in place, and jump over the hurdles!', color:'#ff4f7b', jumpThr:.12, music:'fast', ar:'actor',
   actor:s=>({x:W*.3,y:H*.8-Math.sin(s.hop*Math.PI)*Math.min(W,H)*.13,h:Math.min(W,H)*.36}),
   how:'Run in place to move, then jump high to clear each hurdle. Three trips and the race is over.',
   best:s=>s.cleared, bestLabel:'hurdles',
@@ -773,10 +799,11 @@ const GAMES = {
     for(const h of s.hurdles){
       if(!h.done && s.dist>=h.at){
         h.done=true;
-        if(s.hop>.15){ s.cleared++; beep(980,.12,'triangle'); pop(['🙌','🦘','🔥'],.3,.45) } else { s.lives--; s.trip=1; beep(140,.3,'sawtooth',.1); pop(['😵','🙈'],.3,.45) }
+        if(s.hop>.15){ s.cleared++; beep(980,.12,'triangle'); pop(['🙌','🦘','🔥'],.3,.45); if(s.cleared%3===0) say(pick(['Great jump!','Over it!','Nice one!'])) } else { s.lives--; s.trip=1; beep(140,.3,'sawtooth',.1); pop(['😵','🙈'],.3,.45); say(s.lives>0?'Oops! Keep running!':'Last trip!',{urgent:true}) }
       }
     }
     s.hurdles=s.hurdles.map(h=>typeof h==='number'?{at:h}:h).filter(h=>h.at>s.dist-10);
+    const nh=s.hurdles.find(h=>!h.done); if(nh&&!nh.called&&nh.at-s.dist<s.speed*1.3+1){ nh.called=true; say('Jump!',{urgent:true}) }
     const last=s.hurdles.at(-1)?.at??s.dist; if(last<s.dist+60) s.hurdles.push({at:last+12+Math.random()*14});
   },
   draw(s){
@@ -799,13 +826,13 @@ const GAMES = {
   result:s=>({title:s.cleared+' hurdles cleared',stats:[['Hurdles',s.cleared],['Distance',Math.round(s.dist)+' m'],['Steps',s.steps],['Est. calories',Math.round(s.steps*.07+s.cleared*.3)]]})
  },
  stars:{
-  name:'Star Catch', color:'#b28cff', jumpThr:.12, music:'pop', desk:true, ar:'full',
+  name:'Star Catch', intro:'Catch the falling stars with your hands!', color:'#b28cff', jumpThr:.12, music:'pop', desk:true, ar:'full',
   how:'Reach out and touch falling stars with your hands. Gold stars float up high: stretch or jump to get them. 60 seconds.',
   best:s=>s.score, bestLabel:'points',
   init(){ return {t:60, score:0, caught:0, missed:0, items:[], spawn:0, bursts:[]} },
   update(s,dt){
     s.t-=dt; s.spawn-=dt;
-    if(s.spawn<=0){ s.spawn=.7+Math.random()*.5; const gold=Math.random()<.2;
+    if(s.spawn<=0){ s.spawn=.7+Math.random()*.5; const gold=Math.random()<.2; if(gold) say(pick(['Gold star! Reach up high!','Golden star! Stretch for it!']));
       s.items.push({x:.12+Math.random()*.76, y:gold?.08+Math.random()*.1:-.05, vy:gold?0:.12+Math.random()*.08, gold, life:gold?3:9}) }
     const hands=M.hands.length?M.hands:(camOn?[]:mouseHand?[mouseHand]:[]);
     for(const it of s.items){
@@ -835,7 +862,7 @@ const GAMES = {
  }
 };
 GAMES.volley={
-  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12, music:'pop', desk:true, ar:'full',
+  name:'Sky Volley', intro:'Hit the ball up with your hands. Keep it in the air!', color:'#ff9a5a', jumpThr:.12, music:'pop', desk:true, ar:'full',
   how:'Keep the volleyball in the air by smacking it up with either hand. It gets faster as the rally grows. Three drops and you are out.',
   best:s=>s.best, bestLabel:'hit rally',
   init(){ return {lives:3, hits:0, rally:0, best:0, ball:{x:.5,y:.15,vx:.05,vy:0}, wait:1, spin:0, flash:0} },
@@ -851,10 +878,10 @@ GAMES.volley={
     if(b.vy>0) for(const h of hands){
       if(Math.hypot((h.x-b.x)*W/H,h.y-b.y)<.1){
         b.vy=-(.85+Math.random()*.2+Math.min(s.rally,30)*.012); b.vx=(b.x-h.x)*6+(Math.random()-.5)*.25;
-        s.hits++; s.rally++; s.best=Math.max(s.best,s.rally); s.flash=1; beep(420+Math.min(s.rally,20)*25,.08,'triangle'); if(s.rally%5===0) pop(['😎','💪','🏐','🔥'],b.x,b.y); break
+        s.hits++; s.rally++; s.best=Math.max(s.best,s.rally); s.flash=1; beep(420+Math.min(s.rally,20)*25,.08,'triangle'); if(s.rally%5===0){ pop(['😎','💪','🏐','🔥'],b.x,b.y); say(s.rally+' hits in a row! '+pick(['Awesome!','Super!','Keep it up!'])) } break
       }
     }
-    if(b.y>1.08){ s.lives--; s.rally=0; beep(140,.3,'sawtooth',.1); pop(['😬','🙈'],b.x,.8); Object.assign(b,{x:.3+Math.random()*.4,y:.15,vx:(Math.random()-.5)*.2,vy:0}); s.wait=1.2 }
+    if(b.y>1.08){ s.lives--; s.rally=0; say(s.lives>0?pick(['Oh no! Try again!','Whoops! Here it comes again!']):'Last ball!',{urgent:true}); beep(140,.3,'sawtooth',.1); pop(['😬','🙈'],b.x,.8); Object.assign(b,{x:.3+Math.random()*.4,y:.15,vx:(Math.random()-.5)*.2,vy:0}); s.wait=1.2 }
   },
   draw(s){
     sky('#4fc3f7','#ffe0a3'); g.fillStyle='#f2c879'; g.fillRect(0,H*.82,W,H);
@@ -882,7 +909,7 @@ GAMES.volley={
   result:s=>({title:'Best rally: '+s.best,stats:[['Total hits',s.hits],['Best rally',s.best],['Drops',3],['Est. calories',Math.round(s.hits*.15)]]})
 };
 GAMES.neck={
-  name:'Neck Flow', color:'#6ad1ff', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
+  name:'Neck Flow', intro:'Let\'s stretch. Tilt your head to the left.', color:'#6ad1ff', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
   how:'Gentle seated stretches. Tilt your head, shrug your shoulders and reach up when asked. Hold each one to fill the ring. 90 seconds.',
   best:s=>s.done, bestLabel:'stretches',
   moves:[['Tilt your head left','L',3],['Tilt your head right','R',3],['Shrug your shoulders up','S',2],['Reach both arms up high','U',2]],
@@ -890,8 +917,8 @@ GAMES.neck={
   init(){ return {t:90, done:0, i:0, hold:0, on:false, demo:0} },
   update(s,dt){
     s.t-=dt; s.demo+=dt; const [,k,h]=this.moves[s.i%4];
-    s.on=this.ok(k); s.hold = s.on ? s.hold+dt : Math.max(0,s.hold-dt*.5);
-    if(s.hold>=h){ s.done++; s.i++; s.hold=0; s.demo=0; beep(880,.18,'sine',.06); pop(['😌','🧘','👍','✨','🌈']) }
+    const was=s.on; s.on=this.ok(k); if(s.on&&!was) say('Hold it… breathe…'); s.hold = s.on ? s.hold+dt : Math.max(0,s.hold-dt*.5);
+    if(s.hold>=h){ s.done++; s.i++; s.hold=0; s.demo=0; beep(880,.18,'sine',.06); pop(['😌','🧘','👍','✨','🌈']); say(pick(['Lovely!','Great stretch!','Well done!'])+' Now, '+this.moves[s.i%4][0].toLowerCase()+'.',{urgent:true}) }
   },
   draw(s){
     sky('#bfe9ff','#f1fbff');
@@ -913,15 +940,17 @@ GAMES.neck={
   result:s=>({title:s.done+' stretches done',stats:[['Stretches',s.done],['Full rounds',Math.floor(s.done/4)],['Time','1:30'],['Est. calories',Math.round(s.done*.4)]]})
 };
 GAMES.arms={
-  name:'Balloon Lift', color:'#ff7ac8', desk:true, music:'pop', jumpThr:.5, ar:'full',
+  name:'Balloon Lift', intro:'Raise both arms up high, then bring them down.', color:'#ff7ac8', desk:true, music:'pop', jumpThr:.5, ar:'full',
   how:'Sit tall, raise both arms above your head, then lower them. Every lift pumps the balloon, and five lifts send it flying. 60 seconds.',
   best:s=>s.reps, bestLabel:'lifts',
   init(){ return {t:60, reps:0, up:false, size:0, balloons:0, fly:[], wob:0} },
   update(s,dt){
     s.t-=dt; s.wob+=dt;
-    if(!s.up && D.armsUp()){ s.up=true; beep(520,.08,'triangle') }
+    if(!s.up && D.armsUp()){ s.up=true; s.idle=0; beep(520,.08,'triangle') }
+    s.idle=(s.idle||0)+dt; if(s.idle>6){ s.idle=0; say(s.up?'Now bring your arms down.':'Arms up high!') }
     else if(s.up && D.armsDown()){ s.up=false; s.reps++; s.size++; beep(660,.1,'triangle'); pop(['💪','👏'],.3,.5);
-      if(s.size>=5){ s.size=0; s.balloons++; s.fly.push({y:0,x:.5,c:BCOL[s.balloons%BCOL.length]}); pop(['🎈','🎉','🥳']); beep(990,.25,'triangle') } }
+      if(s.size<5) say(['','One','Two','Three','Four'][s.size],{urgent:true});
+      if(s.size>=5){ say(pick(['Balloon launched! Woo hoo!','Up, up and away!']),{urgent:true}); s.size=0; s.balloons++; s.fly.push({y:0,x:.5,c:BCOL[s.balloons%BCOL.length]}); pop(['🎈','🎉','🥳']); beep(990,.25,'triangle') } }
     for(const f of s.fly){ f.y+=dt*.35; f.x+=Math.sin(f.y*6)*dt*.05 } s.fly=s.fly.filter(f=>f.y<1.6);
   },
   draw(s){
@@ -942,15 +971,15 @@ GAMES.arms={
   result:s=>({title:s.reps+' arm lifts',stats:[['Lifts',s.reps],['Balloons launched',s.balloons],['Lifts per minute',s.reps],['Est. calories',Math.round(s.reps*.3)]]})
 };
 GAMES.posture={
-  name:'Posture Pal', color:'#8fd18a', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
+  name:'Posture Pal', intro:'Sit up nice and tall. Shoulders relaxed.', color:'#8fd18a', desk:true, calm:true, music:'calm', jumpThr:.5, ar:'full',
   how:'Sit tall during the countdown so it learns your best posture. Keep sitting tall to grow your flower buddy. Slouch and it droops. 2 minutes.',
   best:s=>Math.round(s.good/Math.max(1,s.tt)*100), bestLabel:'% upright',
   init(){ return {t:120, good:0, tt:0, grow:0, slump:false, alerts:0, lastPop:0, droop:0} },
   update(s,dt){
     s.t-=dt; s.tt+=dt; const bad=D.slouch();
-    if(bad&&!s.slump){ s.alerts++; beep(260,.25,'sine',.06); pop(['🙃','🥀'],.5,.4) }
+    if(bad&&!s.slump){ s.alerts++; say(pick(['Sit up a little, please.','Uh oh, your flower is drooping. Sit tall!']),{urgent:true}); beep(260,.25,'sine',.06); pop(['🙃','🥀'],.5,.4) }
     s.slump=bad; s.droop+=((bad?1:0)-s.droop)*Math.min(1,dt*3);
-    if(!bad){ s.good+=dt; s.grow=Math.min(1,s.grow+dt/90); if(s.good-s.lastPop>15){ s.lastPop=s.good; pop(['🌱','🌼','😊','🌞']) } }
+    if(!bad){ s.good+=dt; s.grow=Math.min(1,s.grow+dt/90); if(s.good-s.lastPop>15){ s.lastPop=s.good; pop(['🌱','🌼','😊','🌞']); if(Math.round(s.good)%30<16) say(pick(['Great posture! Your flower is growing.','Lovely and tall. Keep it up!'])) } }
   },
   draw(s){
     sky('#e7f8e0','#fffbe8'); g.fillStyle='#ffcf33'; g.beginPath(); g.arc(W*.85,H*.18,Math.min(W,H)*.07,0,7); g.fill();
@@ -1111,16 +1140,19 @@ function loop(now){
   const ready = game.desk ? M.upper : M.inView;
   $('bodyHint').textContent = game.desk ? 'Sit so your head, shoulders and arms are in view' : 'Step back so your whole body is in view';
   $('bodyHint').style.display = camOn && !ready ? 'block':'none';
+  if(camOn&&!ready&&(phase==='play'||phase==='count')) say(game.desk?'I can\'t see you. Sit so your head and shoulders are in the picture.':'I can\'t see all of you. Step back so your feet are in the picture.',{gap:6});
   M.calib = phase==='count' && !!game.desk;
   if(phase==='count'){
     // wait for the body to be in view before counting down
     if(camOn && !ready) { phaseT=3.99; banner('Get ready', game.desk?'Sit back so your head and shoulders show in the camera':'Stand back so your head and feet show in the camera') }
-    else { phaseT-=dt; banner(phaseT>1?String(Math.floor(phaseT)):'Go!', game.desk&&camOn?'Sit tall and relax your shoulders':camOn?'':game.desk?'Keyboard mode: arrows tilt, up arrow raises arms, down arrow slouches, mouse is your hand':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
-    if(phaseT<=0){ phase='play'; banner('',''); Music.start(game.music) }
+    else { const before=Math.floor(phaseT); phaseT-=dt; if(Math.floor(phaseT)!==before&&before>=1&&before<=3) say(['','One','Two','Three'][before],{urgent:true});
+      banner(phaseT>1?String(Math.floor(phaseT)):'Go!', game.desk&&camOn?'Sit tall and relax your shoulders':camOn?'':game.desk?'Keyboard mode: arrows tilt, up arrow raises arms, down arrow slouches, mouse is your hand':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
+    if(phaseT<=0){ phase='play'; banner('',''); Music.start(game.music); say(game.intro||'Go!',{urgent:true}) }
   } else if(phase==='paused'){
     banner('Paused','Press Resume (or P) when you are ready')
   } else if(phase==='play'){
-    game.update(state,dt,now); state._dur=(state._dur||0)+dt;
+    const tb=state.t; game.update(state,dt,now); state._dur=(state._dur||0)+dt;
+    if(tb!=null){ if(tb>10&&state.t<=10) say(pick(['Ten seconds left! Give it everything!','Ten seconds to go! Faster!']),{urgent:true}); else if(tb>30&&state.t<=30&&state._dur>20) say('Thirty seconds left. You are doing great!'); }
     if(game.done(state)){ finish(); return }
   }
   AR = !!(prefs.ar && camOn && cutReady && game.ar && M.lms);
@@ -1133,7 +1165,7 @@ function loop(now){
 }
 function pause(){
   if(phase!=='play'&&phase!=='count') return;
-  phase='paused'; $('pauseBtn').textContent='Resume'; beep(300,.1,'sine'); Music.stop();
+  phase='paused'; say('Paused. Take a breather.',{urgent:true}); $('pauseBtn').textContent='Resume'; beep(300,.1,'sine'); Music.stop();
 }
 function resume(){
   if(phase!=='paused') return;
@@ -1147,6 +1179,7 @@ function finish(){
   phase='done'; banner('',''); Music.stop();
   const r=game.result(state), score=game.best(state), best=bestOf();
   const isBest = best[key]==null || score>best[key];
+  say(isBest?'Wow! New personal best! Amazing job, '+me().name+'!':'Time is up! Great workout, '+me().name+'!',{urgent:true});
   if(isBest){ best[key]=score; store.set('best.'+cur,best) }
   const st=Object.fromEntries(r.stats), kcal=st['Est. calories']??0;
   const reps={jumps:(state.jumps||0)+(state.cleared||0), steps:state.steps||0, hits:(state.hits||0)+(state.caught||0), stretch:(state.done||0)+(state.reps||0)};
@@ -1159,7 +1192,8 @@ function finish(){
 function home(){ cancelAnimationFrame(raf); Music.stop(); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderHome() }
 $('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
 addEventListener('keydown',e=>{ if(e.code==='Escape'){ if(tryOn) closeTry(); else if(game) home() } });
-soundUI(); arUI(); renderHome(); if(!me()) openModal();
+soundUI(); arUI(); voiceUI(); renderHome();
+$('vcBtn').onclick=$('vcBtn2').onclick=()=>{ prefs.voice=!prefs.voice; store.set('voice',prefs.voice); voiceUI(); if(prefs.voice) say('Voice coach on!',{urgent:true}); else try{ speechSynthesis.cancel() }catch{} }; if(!me()) openModal();
 if(q.has('autoplay')) play(q.get('autoplay'));
 if(q.has('debug')) window.__dbg={drawSkeleton,players,me,fake(lm,draw){ camOn=true; M.lms=lm; M.inView=M.upper=true; oc.clearRect(0,0,320,240); draw(oc); cutReady=true; }};
 </script>
