@@ -77,7 +77,19 @@ th{opacity:.7;font-weight:700}
 #newForm input{flex:1 1 160px}
 .danger{background:transparent;color:#ff9aa9;box-shadow:inset 0 0 0 2px #ff9aa966}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{border:0;padding:2px 0}}
-@media(prefers-reduced-motion:reduce){.card{transition:none}}
+h2.sec{font-size:30px;margin:28px 0 0;color:#fff}
+h2.sec small{font:700 15px Nunito,sans-serif;opacity:.75;margin-left:8px}
+#looks{margin:0 0 18px}
+#looks h3{margin:0 0 8px;font:400 22px "Lilita One",sans-serif}
+#lookRow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+#lookRow button{flex:none;display:grid;gap:4px;justify-items:center;background:#0003;color:#fff;padding:8px;border-radius:16px;font-size:14px;scroll-snap-align:start;box-shadow:inset 0 0 0 3px transparent}
+#lookRow button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--sun)}
+#lookRow canvas{width:84px;height:84px}
+.ico{display:inline-flex;align-items:center;gap:8px}
+.ico svg{width:20px;height:20px;flex:none}
+#pip{cursor:pointer;transition:width .2s}
+#pip.big{width:min(46vw,520px)}
+@media(prefers-reduced-motion:reduce){.card,#pip{transition:none}}
 </style>
 </head>
 <body>
@@ -86,23 +98,26 @@ th{opacity:.7;font-weight:700}
   <h1>Move Arcade</h1>
   <p class="lead">Workout games you play with your whole body. Your webcam watches your pose in real time, so every skip, step, jump and reach moves the game. Nothing leaves your computer.</p>
   <div id="player"></div>
+  <div id="looks"><h3>Your look on camera</h3><div id="lookRow"></div></div>
   <div class="bar">
    <button id="camBtn">Turn on camera</button>
+   <button id="sndBtn" class="ghost ico"></button>
+   <button id="musBtn" class="ghost ico"></button>
    <span id="camState">Camera off. You can still try a game with the keyboard.</span>
   </div>
-  <div class="grid" id="cards"></div>
+  <div id="cards"></div>
   <section id="me"></section>
-  <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Keyboard practice: Space jumps, the left and right arrows step, and the mouse is your hand. Press P to pause, or use the Pause and Camera buttons during a game.</p>
+  <p class="tip">Set up: put the laptop or phone about 2 to 3 metres away at waist height, so your head and feet are both in view. Clear the floor around you and wear shoes. Desk games need only your head, shoulders and arms in view. Keyboard practice: Space jumps, the left and right arrows step (or tilt your head in desk games), the up arrow raises arms or shrugs, the down arrow slouches, and the mouse is your hand. Press P to pause, or use the Pause and Camera buttons during a game.</p>
  </div>
 </section>
 
 <section id="stage">
  <canvas id="game"></canvas>
  <div id="hud"><div class="row" id="hudL"></div><div class="row" id="hudR"></div></div>
- <div id="pip"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
+ <div id="pip" title="Tap to make the mirror bigger or smaller"><video id="video" playsinline muted></video><canvas id="skel"></canvas></div>
  <div id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
  <div id="bodyHint">Step back so your whole body is in view</div>
- <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="quit">Stop</button></div>
+ <div id="ctrls"><button id="pauseBtn">Pause</button><button id="camToggle">Camera off</button><button id="sndBtn2" class="ico"></button><button id="musBtn2" class="ico"></button><button id="quit">Stop</button></div>
 </section>
 
 <section id="modal">
@@ -142,16 +157,65 @@ const store = {
   set(k, v){ try{ localStorage.setItem('moveArcade.'+k, JSON.stringify(v)) }catch{} }
 };
 
-/* ---------- sound ---------- */
-let actx;
+/* ---------- sound + music ---------- */
+const prefs={sound:store.get('sound',true), music:store.get('music',true)};
+let actx, noise;
+function ac(){ actx ??= new AudioContext(); if(actx.state==='suspended') actx.resume(); return actx }
 function beep(f=660, d=.08, type='square', vol=.08){
+  if(!prefs.sound) return;
   try{
-    actx ??= new AudioContext();
-    const o=actx.createOscillator(), g=actx.createGain();
+    ac(); const o=actx.createOscillator(), g=actx.createGain();
     o.type=type; o.frequency.value=f; g.gain.value=vol;
     g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime+d);
     o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime+d);
   }catch{}
+}
+// A small generated band: bass, arpeggio and drums over a four-chord loop.
+const Music={timer:0, next:0, i:0, bpm:118, style:'pop',
+  start(style){
+    this.stop(); if(!prefs.music) return;
+    try{ ac() }catch{ return }
+    if(!noise){ noise=actx.createBuffer(1,actx.sampleRate*.1,actx.sampleRate); const d=noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1 }
+    this.style=style; this.bpm={calm:76,fast:140,pop:118}[style]||118; this.i=0; this.next=actx.currentTime+.1;
+    this.timer=setInterval(()=>this.tick(),50);
+  },
+  stop(){ clearInterval(this.timer); this.timer=0 },
+  tick(){ const step=60/this.bpm/2; while(this.next<actx.currentTime+.2){ this.note(this.i,this.next); this.next+=step; this.i++ } },
+  note(i,t){
+    const prog=[[0,4,7],[7,11,14],[9,12,16],[5,9,12]], ch=prog[Math.floor(i/8)%4], calm=this.style==='calm';
+    const tone=(m,dur,type,vol)=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type=type; o.frequency.value=440*2**((m-69)/12);
+      g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0001,t+dur); o.connect(g).connect(actx.destination); o.start(t); o.stop(t+dur+.02) };
+    if(i%2===0) tone(36+ch[0]+(i%4===2?12:0), calm?.9:.25, 'triangle', calm?.06:.08);
+    if(calm){ if(i%2===0) tone(72+ch[(i/2)%3], 1.1, 'sine', .025) }
+    else tone(72+ch[i%3]+(i%8>5?12:0), .14, 'square', .016);
+    if(!calm){
+      if(i%4===0){ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(40,t+.12); g.gain.setValueAtTime(.18,t); g.gain.exponentialRampToValueAtTime(.0001,t+.15); o.connect(g).connect(actx.destination); o.start(t); o.stop(t+.16) }
+      if(i%2===1){ const n=actx.createBufferSource(), f=actx.createBiquadFilter(), g=actx.createGain(); n.buffer=noise; f.type='highpass'; f.frequency.value=7000; g.gain.setValueAtTime(.05,t); g.gain.exponentialRampToValueAtTime(.0001,t+.04); n.connect(f).connect(g).connect(actx.destination); n.start(t); n.stop(t+.05) }
+    }
+  }
+};
+const SVG_SND=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>${on?'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;
+const SVG_MUS=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="17" cy="16" r="3" fill="currentColor"/>${on?'':'<path d="M3 3l18 18"/>'}</svg>`;
+function soundUI(){
+  for(const id of ['sndBtn','sndBtn2']){ $(id).innerHTML=SVG_SND(prefs.sound)+(prefs.sound?'Sound on':'Sound off'); $(id).setAttribute('aria-pressed',prefs.sound) }
+  for(const id of ['musBtn','musBtn2']){ $(id).innerHTML=SVG_MUS(prefs.music)+(prefs.music?'Music on':'Music off'); $(id).setAttribute('aria-pressed',prefs.music) }
+}
+function toggleSound(){ prefs.sound=!prefs.sound; store.set('sound',prefs.sound); soundUI(); beep(700,.08,'triangle') }
+function toggleMusic(){ prefs.music=!prefs.music; store.set('music',prefs.music); soundUI(); if(!prefs.music) Music.stop(); else if(phase==='play') Music.start(game.music) }
+$('sndBtn').onclick=$('sndBtn2').onclick=toggleSound;
+$('musBtn').onclick=$('musBtn2').onclick=toggleMusic;
+
+/* ---------- emoji stickers ---------- */
+const STK=[];
+function pop(e,x=.5,y=.42){ STK.push({e:Array.isArray(e)?e[Math.random()*e.length|0]:e, x:x+(Math.random()-.5)*.16, y:y+(Math.random()-.5)*.06, t:1, r:(Math.random()-.5)*.6}) }
+function drawStickers(dt){
+  const sz=Math.min(W,H)*.12;
+  for(const k of STK){ k.t-=dt*.7; k.y-=dt*.1 }
+  while(STK.length&&STK[0].t<=0) STK.shift();
+  g.save(); g.textAlign='center'; g.textBaseline='middle';
+  for(const k of STK){ if(k.t<=0) continue; const sc=k.t>.85?(1-k.t)/.15*1.2:1; g.globalAlpha=Math.min(1,k.t*2);
+    g.save(); g.translate(k.x*W,k.y*H); g.rotate(k.r); g.scale(sc,sc); g.font=`${sz}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.fillText(k.e,0,0); g.restore() }
+  g.restore();
 }
 
 /* ---------- motion engine ---------- */
@@ -160,13 +224,14 @@ const M = {
   jumpThr:.07, lms:null, inView:false, torso:.25,
   c:null, base:null, air:false, airT:0, lastJump:0, peak:0,
   stepSide:0, steps:[], hands:[], onJump:null, onStep:null,
+  upper:false, tilt:0, neck:0, neckBase:null, calib:false, armsUp:false, armsDown:true, keys:new Set(),
   reset(){ this.base=null; this.c=null; this.air=false; this.steps=[]; this.stepSide=0 },
   cadence(now){ this.steps=this.steps.filter(t=>now-t<5000); return this.steps.length<2?0:Math.round(this.steps.length*12) },
   jump(now){ if(now-this.lastJump<180) return; this.lastJump=now; this.onJump?.() },
   step(now){ this.steps.push(now); this.onStep?.() },
   feed(lm, now){
     this.lms=lm;
-    if(!lm){ this.inView=false; this.hands=[]; return }
+    if(!lm){ this.inView=false; this.upper=false; this.hands=[]; return }
     const v=i=>(lm[i].visibility??1)>.5;
     this.inView=[0,11,12,23,24,25,26].every(v) && (v(27)||v(28));
     const sy=(lm[11].y+lm[12].y)/2, hy=(lm[23].y+lm[24].y)/2;
@@ -174,6 +239,18 @@ const M = {
     const T=Math.max(this.torso,.05);
     // hands, mirrored so moving your right hand moves right on screen
     this.hands=[15,16].filter(v).map(i=>({x:.5-(lm[i].x-.5)*1.35, y:.5+(lm[i].y-.5)*1.25}));
+    // upper body, for seated games
+    this.upper=[0,11,12].every(v);
+    if(this.upper){
+      const A=4/3, sw=Math.max(.02,Math.hypot((lm[11].x-lm[12].x)*A, lm[11].y-lm[12].y));
+      const e=v(7)&&v(8)?[lm[7],lm[8]]:[lm[2],lm[5]];
+      this.tilt=Math.atan2(e[0].y-e[1].y,(e[0].x-e[1].x)*A)*180/Math.PI;
+      this.neck=(sy-lm[0].y)/sw;
+      if(this.calib) this.neckBase = this.neckBase==null? this.neck : this.neckBase+(this.neck-this.neckBase)*.05;
+      const wr=[15,16].map(i=>v(i)?lm[i].y:1.2);
+      this.armsUp = wr[0]<lm[0].y && wr[1]<lm[0].y;
+      this.armsDown = wr[0]>sy && wr[1]>sy;
+    }
     if(!this.inView) return;
     // jump: body centre rises clearly above its standing level, then lands
     const c=(sy+hy)/2;
@@ -200,6 +277,17 @@ addEventListener('keydown',e=>{
   if(e.code==='Space'){ e.preventDefault(); M.jump(performance.now()) }
   if(e.code==='ArrowLeft'||e.code==='ArrowRight'){ e.preventDefault(); if(!e.repeat) M.step(performance.now()) }
 });
+addEventListener('keydown',e=>{ M.keys.add(e.code); if(game&&/Arrow(Up|Down)/.test(e.code)) e.preventDefault() });
+addEventListener('keyup',e=>M.keys.delete(e.code));
+addEventListener('blur',()=>M.keys.clear());
+// seated moves, from the camera or (with no camera) from held keys
+const D={
+  tilt:()=>camOn?M.tilt:(M.keys.has('ArrowLeft')?20:M.keys.has('ArrowRight')?-20:0),
+  shrug:()=>camOn?(M.neckBase!=null&&M.neck<M.neckBase*.8):M.keys.has('ArrowUp'),
+  slouch:()=>camOn?(M.neckBase!=null&&M.neck<M.neckBase*.85):M.keys.has('ArrowDown'),
+  armsUp:()=>camOn?M.armsUp:M.keys.has('ArrowUp'),
+  armsDown:()=>camOn?M.armsDown:!M.keys.has('ArrowUp')
+};
 let mouseHand=null;
 addEventListener('pointermove',e=>{ mouseHand={x:e.clientX/innerWidth,y:e.clientY/innerHeight} });
 
@@ -256,9 +344,84 @@ function drawSkeleton(lm){
   sk.clearRect(0,0,w,h); if(!lm) return;
   // match object-fit:cover of a 4:3 video
   const vw=video.videoWidth||640, vh=video.videoHeight||480, s=Math.max(w/vw,h/vh), ox=(w-vw*s)/2, oy=(h-vh*s)/2;
-  const P=i=>[lm[i].x*vw*s+ox, lm[i].y*vh*s+oy];
-  sk.lineWidth=4; sk.strokeStyle=M.air?'#ffcf33':'#2fe0b0'; sk.lineCap='round';
-  for(const [a,b] of BONES){ sk.beginPath(); sk.moveTo(...P(a)); sk.lineTo(...P(b)); sk.stroke() }
+  const P=i=>[lm[i].x*vw*s+ox, lm[i].y*vh*s+oy], vis=i=>(lm[i].visibility??1)>.5;
+  const look=me()?.look||'none';
+  if(look==='none'){
+    sk.lineWidth=4; sk.strokeStyle=M.air?'#ffcf33':'#2fe0b0'; sk.lineCap='round';
+    for(const [a,b] of BONES){ if(vis(a)&&vis(b)){ sk.beginPath(); sk.moveTo(...P(a)); sk.lineTo(...P(b)); sk.stroke() } }
+    return;
+  }
+  if(!vis(0)) return;
+  const ears=vis(7)&&vis(8), A=ears?P(7):P(2), B=ears?P(8):P(5);
+  const u=Math.hypot(A[0]-B[0],A[1]-B[1])*(ears?1:2.3);
+  const cx=(A[0]+B[0])/2, cy=(A[1]+B[1])/2, ang=Math.atan2(A[1]-B[1],A[0]-B[0]);
+  const loc=p=>{ const dx=p[0]-cx, dy=p[1]-cy, c=Math.cos(-ang), n=Math.sin(-ang); return [dx*c-dy*n, dx*n+dy*c] };
+  const ls=P(11), rs=P(12), sw=Math.hypot(ls[0]-rs[0],ls[1]-rs[1]);
+  const lh=vis(23)?P(23):[ls[0],ls[1]+sw*1.4], rh=vis(24)?P(24):[rs[0],rs[1]+sw*1.4];
+  drawLook(sk,look,{cx,cy,u,ang,eyes:[loc(P(2)),loc(P(5))],nose:loc(P(0)),torso:vis(11)&&vis(12)?[ls,rs,rh,lh]:null});
+}
+
+/* ---------- looks: costumes drawn on the player in the camera mirror ---------- */
+const LOOKS=[['none','Just me'],['astro','Astronaut'],['hero','Hero'],['robot','Robot'],['cat','Cat'],['cool','Cool shades'],['ninja','Ninja'],['royal','Royal']];
+function drawLook(c,id,F){
+  const {cx,cy,u,ang,eyes,nose,torso}=F, ey=(eyes[0][1]+eyes[1][1])/2;
+  const poly=(pts,fill,stroke)=>{ c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p)); c.closePath(); c.fillStyle=fill; c.fill(); if(stroke){ c.strokeStyle=stroke; c.lineWidth=u*.06; c.stroke() } };
+  const suit={astro:'#eef2f7',hero:'#2a6fdb',robot:'#9aa7b8',cat:'#ff9a5a',cool:'#ffcf33',ninja:'#1d1d2b',royal:'#7b3fbf'}[id];
+  c.save(); c.lineJoin='round'; c.lineCap='round';
+  if(torso&&suit){
+    const [ls,rs,rh,lh]=torso, mid=[(ls[0]+rs[0])/2,(ls[1]+rs[1])/2], low=[(lh[0]+rh[0])/2,(lh[1]+rh[1])/2];
+    if(id==='hero'){ const dx=(ls[0]-rs[0])*.35; poly([ls,rs,[rh[0]-dx,rh[1]+u*.6],[lh[0]+dx,lh[1]+u*.6]],'#e8251a') }
+    const pad=(ls[0]-rs[0])*.08;
+    poly([[ls[0]+pad,ls[1]],[rs[0]-pad,rs[1]],rh,lh],suit,id==='astro'?'#9aa7b8':null);
+    const chest=[mid[0]+(low[0]-mid[0])*.3, mid[1]+(low[1]-mid[1])*.3], r=Math.abs(ls[0]-rs[0])*.13;
+    if(id==='hero'){ c.fillStyle='#ffcf33'; c.beginPath(); for(let i=0;i<10;i++){ const a=i*Math.PI/5-Math.PI/2, rr=i%2?r*.45:r; c.lineTo(chest[0]+Math.cos(a)*rr,chest[1]+Math.sin(a)*rr) } c.fill() }
+    if(id==='astro'){ c.fillStyle='#ff4f7b'; c.beginPath(); c.arc(chest[0]+r*1.4,chest[1],r*.7,0,7); c.fill(); c.fillStyle='#6ad1ff'; c.fillRect(chest[0]-r*2.2,chest[1]-r*.5,r*1.6,r) }
+    if(id==='robot'){ c.fillStyle='#5d6b7e'; c.fillRect(chest[0]-r*1.5,chest[1]-r,r*3,r*2); ['#ff4f7b','#ffcf33','#2fe0b0'].forEach((col,i)=>{ c.fillStyle=col; c.beginPath(); c.arc(chest[0]-r+i*r,chest[1],r*.3,0,7); c.fill() }) }
+    if(id==='ninja'){ c.strokeStyle='#e8251a'; c.lineWidth=r*.8; c.beginPath(); c.moveTo(lh[0],lh[1]-r*2); c.lineTo(rh[0],rh[1]-r*2); c.stroke() }
+    if(id==='royal'){ c.fillStyle='#fff'; for(const p of [ls,rs,mid]){ c.beginPath(); c.arc(p[0],p[1],r*.9,0,7); c.fill() } c.fillStyle='#ffcf33'; c.beginPath(); c.arc(chest[0],chest[1],r*.5,0,7); c.fill() }
+  }
+  c.translate(cx,cy); c.rotate(ang);
+  if(id==='astro'){
+    c.fillStyle='rgba(120,190,255,.25)'; c.beginPath(); c.ellipse(0,-u*.12,u*.82,u*.95,0,0,7); c.fill();
+    c.strokeStyle='#eef2f7'; c.lineWidth=u*.16; c.stroke(); c.strokeStyle='#9aa7b8'; c.lineWidth=u*.04; c.stroke();
+    c.strokeStyle='#ffffffcc'; c.lineWidth=u*.06; c.beginPath(); c.ellipse(0,-u*.12,u*.6,u*.75,0,3.6,4.4); c.stroke();
+    c.fillStyle='#eef2f7'; c.fillRect(-u*.03,-u*1.25,u*.06,u*.2); c.fillStyle='#ff4f7b'; c.beginPath(); c.arc(0,-u*1.28,u*.07,0,7); c.fill();
+  }
+  if(id==='hero'){
+    c.fillStyle='#e8251a'; c.beginPath(); c.roundRect(-u*.62,ey-u*.17,u*1.24,u*.32,u*.14);
+    for(const e of eyes){ c.moveTo(e[0]+u*.13,e[1]); c.ellipse(e[0],e[1],u*.13,u*.09,0,0,Math.PI*2,true) } c.fill('evenodd');
+    c.strokeStyle='#e8251a'; c.lineWidth=u*.08; c.beginPath(); c.moveTo(u*.6,ey); c.quadraticCurveTo(u*.85,ey+u*.1,u*.8,ey+u*.35); c.stroke();
+  }
+  if(id==='robot'){
+    c.fillStyle='#b8c4d4'; c.strokeStyle='#5d6b7e'; c.lineWidth=u*.06; c.beginPath(); c.roundRect(-u*.68,-u*.85,u*1.36,u*1.55,u*.18); c.fill(); c.stroke();
+    c.fillStyle='#16323f'; c.beginPath(); c.roundRect(-u*.52,ey-u*.2,u*1.04,u*.38,u*.1); c.fill();
+    c.fillStyle='#2fe0b0'; c.shadowColor='#2fe0b0'; c.shadowBlur=u*.3; for(const e of eyes){ c.beginPath(); c.arc(e[0],ey,u*.1,0,7); c.fill() } c.shadowBlur=0;
+    c.strokeStyle='#5d6b7e'; c.lineWidth=u*.04; for(let i=-2;i<=2;i++){ c.beginPath(); c.moveTo(i*u*.1,nose[1]+u*.2); c.lineTo(i*u*.1,nose[1]+u*.38); c.stroke() }
+    c.beginPath(); c.moveTo(0,-u*.85); c.lineTo(0,-u*1.1); c.stroke(); c.fillStyle='#ff4f7b'; c.beginPath(); c.arc(0,-u*1.13,u*.08,0,7); c.fill();
+  }
+  if(id==='cat'){
+    for(const sx of [-1,1]){ poly([[sx*u*.2,-u*.62],[sx*u*.62,-u*.45],[sx*u*.5,-u*1.05]],'#ff9a5a','#1b1464'); poly([[sx*u*.3,-u*.6],[sx*u*.54,-u*.5],[sx*u*.48,-u*.85]],'#ffb3c7') }
+    poly([[nose[0]-u*.07,nose[1]-u*.03],[nose[0]+u*.07,nose[1]-u*.03],[nose[0],nose[1]+u*.05]],'#ff6f9a');
+    c.strokeStyle='#1b1464'; c.lineWidth=u*.025; for(const sx of [-1,1]) for(const dy of [-.04,.03,.1]){ c.beginPath(); c.moveTo(nose[0]+sx*u*.12,nose[1]+u*.05); c.lineTo(nose[0]+sx*u*.5,nose[1]+u*dy*2); c.stroke() }
+  }
+  if(id==='cool'){
+    c.fillStyle='#ff4f7b'; c.beginPath(); c.ellipse(0,-u*.48,u*.6,u*.42,0,Math.PI,0); c.fill();
+    c.fillStyle='#c2185b'; c.beginPath(); c.ellipse(0,-u*.47,u*.68,u*.1,0,0,7); c.fill();
+    c.fillStyle='#111'; for(const e of eyes){ c.beginPath(); c.roundRect(e[0]-u*.21,ey-u*.12,u*.42,u*.26,u*.08); c.fill() }
+    c.strokeStyle='#111'; c.lineWidth=u*.05; c.beginPath(); c.moveTo(eyes[0][0]-u*.2,ey); c.lineTo(eyes[1][0]+u*.2,ey); c.stroke();
+    c.fillStyle='#ffffff88'; for(const e of eyes){ c.fillRect(e[0]-u*.12,ey-u*.07,u*.08,u*.05) }
+  }
+  if(id==='ninja'){
+    c.fillStyle='#1d1d2b'; c.beginPath(); c.ellipse(0,-u*.1,u*.7,u*.9,0,0,Math.PI*2); c.rect(u*.55,ey-u*.13,-u*1.1,u*.26); c.fill('evenodd');
+    c.strokeStyle='#e8251a'; c.lineWidth=u*.1; c.beginPath(); c.moveTo(-u*.66,-u*.42); c.lineTo(u*.66,-u*.42); c.stroke();
+    c.lineWidth=u*.07; c.beginPath(); c.moveTo(u*.62,-u*.42); c.quadraticCurveTo(u*.95,-u*.3,u*1.05,-u*.05); c.moveTo(u*.62,-u*.42); c.quadraticCurveTo(u*.9,-u*.45,u*1.1,-u*.3); c.stroke();
+  }
+  if(id==='royal'){
+    const y0=-u*.55, y1=-u*1.0;
+    poly([[-u*.5,y0],[-u*.5,y1],[-u*.25,y0-u*.22],[0,y1-u*.05],[u*.25,y0-u*.22],[u*.5,y1],[u*.5,y0]],'#ffcf33','#c98a00');
+    ['#e8251a','#2a6fdb','#2fe0b0'].forEach((col,i)=>{ c.fillStyle=col; c.beginPath(); c.arc((i-1)*u*.3,y0-u*.1,u*.06,0,7); c.fill() });
+  }
+  c.restore();
 }
 
 /* ---------- drawing helpers ---------- */
@@ -282,20 +445,38 @@ function person(ctx,x,y,s,{lift=0,phase=0,color='#ff4f7b',arms=0}={}){
   ctx.fillStyle=color; ctx.fillRect(x-s*.24,fy-s*1.47,s*.48,s*.06);
   ctx.restore();
 }
+function bust(ctx,x,y,s,{tilt=0,shrug=0,arms=0,slump=0,color='#6ad1ff'}={}){
+  // head and shoulders of a seated player; y is the desk line
+  ctx.save(); ctx.lineCap='round';
+  const sy=y-s*.75-shrug*s*.16, hx=x, hy=sy-s*.5+slump*s*.22;
+  ctx.lineWidth=s*.13; ctx.strokeStyle='#ffd7b5';
+  if(arms){ ctx.beginPath(); ctx.moveTo(x-s*.62,sy+s*.1); ctx.lineTo(x-s*.5,sy-s*.6); ctx.lineTo(x-s*.18,hy-s*.6); ctx.moveTo(x+s*.62,sy+s*.1); ctx.lineTo(x+s*.5,sy-s*.6); ctx.lineTo(x+s*.18,hy-s*.6); ctx.stroke() }
+  ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x-s*.72,sy,s*1.44,y-sy+2,[s*.35,s*.35,0,0]); ctx.fill();
+  ctx.fillStyle='#ffd7b5'; ctx.fillRect(x-s*.1,sy-s*.18,s*.2,s*.2);
+  ctx.translate(hx,hy+s*.32); ctx.rotate(-tilt*Math.PI/180); ctx.translate(-hx,-(hy+s*.32));
+  ctx.beginPath(); ctx.arc(hx,hy,s*.34,0,7); ctx.fill();
+  ctx.fillStyle='#1b1464'; ctx.beginPath(); ctx.arc(hx,hy-s*.06,s*.34,Math.PI,0); ctx.fill();
+  ctx.beginPath(); ctx.arc(hx-s*.12,hy+s*.06,s*.035,0,7); ctx.arc(hx+s*.12,hy+s*.06,s*.035,0,7); ctx.fill();
+  ctx.strokeStyle='#1b1464'; ctx.lineWidth=s*.03; ctx.beginPath(); ctx.arc(hx,hy+s*.12,s*.1,.3,Math.PI-.3); ctx.stroke();
+  ctx.restore();
+}
+function ring(x,y,r,p,col){ g.lineWidth=r*.16; g.strokeStyle='#ffffff55'; g.beginPath(); g.arc(x,y,r,0,7); g.stroke(); g.strokeStyle=col; g.beginPath(); g.arc(x,y,r,-Math.PI/2,-Math.PI/2+p*Math.PI*2); g.stroke() }
+function label(t,x,y,size,col='#1b1464'){ g.fillStyle=col; g.font=`400 ${size}px "Lilita One",sans-serif`; g.textAlign='center'; g.textBaseline='alphabetic'; g.fillText(t,x,y) }
 function sky(top,bot){ const gr=g.createLinearGradient(0,0,0,H); gr.addColorStop(0,top); gr.addColorStop(1,bot); g.fillStyle=gr; g.fillRect(0,0,W,H) }
 function hills(off,y,col,amp,len){ g.fillStyle=col; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W+20;x+=20) g.lineTo(x,y+Math.sin((x+off)/len)*amp); g.lineTo(W,H); g.fill() }
 
 /* ---------- games ---------- */
 const GAMES = {
  rope:{
-  name:'Rope Skip', color:'#ffcf33', jumpThr:.07,
+  name:'Rope Skip', color:'#ffcf33', jumpThr:.07, music:'fast',
   how:'Skip in place. Every jump is counted, with a combo for steady rhythm. 60 seconds.',
   best:s=>s.jumps, bestLabel:'jumps',
   init(){ return {t:60, jumps:0, combo:0, bestCombo:0, last:0, ropeA:0, hop:0, pops:[]} },
   jump(s,now){
     s.combo = now-s.last<1100 ? s.combo+1 : 1; s.last=now; s.jumps++; s.hop=1;
     s.bestCombo=Math.max(s.bestCombo,s.combo); beep(500+Math.min(s.combo,30)*15,.06);
-    if(s.combo%10===0){ s.pops.push({txt:s.combo+' combo!',t:1}); beep(990,.15,'triangle') }
+    if(s.combo%10===0){ s.pops.push({txt:s.combo+' combo!',t:1}); beep(990,.15,'triangle'); pop(['🤩','🏆','🚀']) }
+    else if(Math.random()<.3) pop(['🔥','⚡','💥','👟'],.5,.55);
   },
   update(s,dt,now){ s.t-=dt; s.ropeA += (now-s.last<1100? 9 : 3)*dt; s.hop=Math.max(0,s.hop-dt*5); if(now-s.last>1500) s.combo=0 },
   draw(s){
@@ -318,15 +499,15 @@ const GAMES = {
   result:s=>({title:s.jumps+' skips!',stats:[['Jumps',s.jumps],['Best combo',s.bestCombo],['Jumps per minute',s.jumps],['Est. calories',Math.round(s.jumps*.11)]]})
  },
  trail:{
-  name:'Trail Run', color:'#2fe0b0', jumpThr:.2,
+  name:'Trail Run', color:'#2fe0b0', jumpThr:.2, music:'pop',
   how:'Walk or run in place. Your step rate sets your speed along the trail. Reach flags every 100 m. 2 minutes.',
   best:s=>Math.round(s.dist), bestLabel:'m',
   init(){ return {t:120, steps:0, dist:0, speed:0, off:0, flags:0, bob:0, phase:0} },
-  step(s){ s.steps++; beep(320,.03,'sine',.05) },
+  step(s){ s.steps++; beep(320,.03,'sine',.05); if(s.steps%20===0) pop(['👟','💨','🏃'],.35,.5) },
   update(s,dt,now){
     s.t-=dt; const cad=M.cadence(now), target=cad*.75/60*1.4; // metres per second, livelier than real
     s.speed += (target-s.speed)*Math.min(1,dt*2); s.dist+=s.speed*dt; s.off+=s.speed*dt*60; s.phase+=s.speed*dt*3;
-    const f=Math.floor(s.dist/100); if(f>s.flags){ s.flags=f; beep(880,.2,'triangle'); banner(f*100+' m!','',900) }
+    const f=Math.floor(s.dist/100); if(f>s.flags){ s.flags=f; beep(880,.2,'triangle'); banner(f*100+' m!','',900); pop(['🏁','🎉','🥳']) }
     s.cad=cad;
   },
   draw(s){
@@ -348,7 +529,7 @@ const GAMES = {
   result:s=>({title:Math.round(s.dist)+' m on the trail',stats:[['Steps',s.steps],['Flags',s.flags],['Avg steps/min',Math.round(s.steps/2)],['Est. calories',Math.round(s.steps*.06)]]})
  },
  hurdle:{
-  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12,
+  name:'Hurdle Dash', color:'#ff4f7b', jumpThr:.12, music:'fast',
   how:'Run in place to move, then jump high to clear each hurdle. Three trips and the race is over.',
   best:s=>s.cleared, bestLabel:'hurdles',
   init(){ return {lives:3, cleared:0, dist:0, speed:0, off:0, hurdles:[30], hop:0, phase:0, trip:0, steps:0} },
@@ -361,7 +542,7 @@ const GAMES = {
     for(const h of s.hurdles){
       if(!h.done && s.dist>=h.at){
         h.done=true;
-        if(s.hop>.15){ s.cleared++; beep(980,.12,'triangle') } else { s.lives--; s.trip=1; beep(140,.3,'sawtooth',.1) }
+        if(s.hop>.15){ s.cleared++; beep(980,.12,'triangle'); pop(['🙌','🦘','🔥'],.3,.45) } else { s.lives--; s.trip=1; beep(140,.3,'sawtooth',.1); pop(['😵','🙈'],.3,.45) }
       }
     }
     s.hurdles=s.hurdles.map(h=>typeof h==='number'?{at:h}:h).filter(h=>h.at>s.dist-10);
@@ -387,7 +568,7 @@ const GAMES = {
   result:s=>({title:s.cleared+' hurdles cleared',stats:[['Hurdles',s.cleared],['Distance',Math.round(s.dist)+' m'],['Steps',s.steps],['Est. calories',Math.round(s.steps*.07+s.cleared*.3)]]})
  },
  stars:{
-  name:'Star Catch', color:'#b28cff', jumpThr:.12,
+  name:'Star Catch', color:'#b28cff', jumpThr:.12, music:'pop', desk:true,
   how:'Reach out and touch falling stars with your hands. Gold stars float up high: stretch or jump to get them. 60 seconds.',
   best:s=>s.score, bestLabel:'points',
   init(){ return {t:60, score:0, caught:0, missed:0, items:[], spawn:0, bursts:[]} },
@@ -399,7 +580,7 @@ const GAMES = {
     for(const it of s.items){
       it.y+=it.vy*dt; it.life-=dt;
       for(const h of hands){ if(Math.hypot((h.x-it.x)*W/H,h.y-it.y)<.08){ it.hit=true } }
-      if(it.hit){ s.score+=it.gold?3:1; s.caught++; s.bursts.push({x:it.x,y:it.y,t:1,gold:it.gold}); beep(it.gold?1200:880,.1,'triangle') }
+      if(it.hit){ s.score+=it.gold?3:1; s.caught++; s.bursts.push({x:it.x,y:it.y,t:1,gold:it.gold}); beep(it.gold?1200:880,.1,'triangle'); if(it.gold||Math.random()<.4) pop(it.gold?['🤩','🌟']:['✨','💫'],it.x,it.y) }
       else if(it.y>1.05||it.life<=0){ it.gone=true; s.missed++ }
     }
     s.items=s.items.filter(i=>!i.hit&&!i.gone); s.hands=hands;
@@ -420,7 +601,7 @@ const GAMES = {
  }
 };
 GAMES.volley={
-  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12,
+  name:'Sky Volley', color:'#ff9a5a', jumpThr:.12, music:'pop', desk:true,
   how:'Keep the volleyball in the air by smacking it up with either hand. It gets faster as the rally grows. Three drops and you are out.',
   best:s=>s.best, bestLabel:'hit rally',
   init(){ return {lives:3, hits:0, rally:0, best:0, ball:{x:.5,y:.15,vx:.05,vy:0}, wait:1, spin:0, flash:0} },
@@ -436,10 +617,10 @@ GAMES.volley={
     if(b.vy>0) for(const h of hands){
       if(Math.hypot((h.x-b.x)*W/H,h.y-b.y)<.1){
         b.vy=-(.85+Math.random()*.2+Math.min(s.rally,30)*.012); b.vx=(b.x-h.x)*6+(Math.random()-.5)*.25;
-        s.hits++; s.rally++; s.best=Math.max(s.best,s.rally); s.flash=1; beep(420+Math.min(s.rally,20)*25,.08,'triangle'); break
+        s.hits++; s.rally++; s.best=Math.max(s.best,s.rally); s.flash=1; beep(420+Math.min(s.rally,20)*25,.08,'triangle'); if(s.rally%5===0) pop(['😎','💪','🏐','🔥'],b.x,b.y); break
       }
     }
-    if(b.y>1.08){ s.lives--; s.rally=0; beep(140,.3,'sawtooth',.1); Object.assign(b,{x:.3+Math.random()*.4,y:.15,vx:(Math.random()-.5)*.2,vy:0}); s.wait=1.2 }
+    if(b.y>1.08){ s.lives--; s.rally=0; beep(140,.3,'sawtooth',.1); pop(['😬','🙈'],b.x,.8); Object.assign(b,{x:.3+Math.random()*.4,y:.15,vx:(Math.random()-.5)*.2,vy:0}); s.wait=1.2 }
   },
   draw(s){
     sky('#4fc3f7','#ffe0a3'); g.fillStyle='#f2c879'; g.fillRect(0,H*.82,W,H);
@@ -462,6 +643,94 @@ GAMES.volley={
   done:s=>s.lives<=0,
   result:s=>({title:'Best rally: '+s.best,stats:[['Total hits',s.hits],['Best rally',s.best],['Drops',3],['Est. calories',Math.round(s.hits*.15)]]})
 };
+GAMES.neck={
+  name:'Neck Flow', color:'#6ad1ff', desk:true, calm:true, music:'calm', jumpThr:.5,
+  how:'Gentle seated stretches. Tilt your head, shrug your shoulders and reach up when asked. Hold each one to fill the ring. 90 seconds.',
+  best:s=>s.done, bestLabel:'stretches',
+  moves:[['Tilt your head left','L',3],['Tilt your head right','R',3],['Shrug your shoulders up','S',2],['Reach both arms up high','U',2]],
+  ok(k){ return k==='L'?D.tilt()>12 : k==='R'?D.tilt()<-12 : k==='S'?D.shrug() : D.armsUp() },
+  init(){ return {t:90, done:0, i:0, hold:0, on:false, demo:0} },
+  update(s,dt){
+    s.t-=dt; s.demo+=dt; const [,k,h]=this.moves[s.i%4];
+    s.on=this.ok(k); s.hold = s.on ? s.hold+dt : Math.max(0,s.hold-dt*.5);
+    if(s.hold>=h){ s.done++; s.i++; s.hold=0; s.demo=0; beep(880,.18,'sine',.06); pop(['😌','🧘','👍','✨','🌈']) }
+  },
+  draw(s){
+    sky('#bfe9ff','#f1fbff');
+    g.fillStyle='#ffffff99'; for(const [x,y,r] of [[.15,.2,.08],[.8,.15,.06],[.6,.3,.04]]){ g.beginPath(); g.arc(x*W,y*H,r*Math.min(W,H),0,7); g.fill() }
+    g.fillStyle='#8fd18a'; g.fillRect(0,H*.84,W,H);
+    const [name,k,h]=this.moves[s.i%4], sz=Math.min(W,H)*.32, x=W/2, y=H*.84;
+    const a=(Math.sin(s.demo*2)+1)/2;
+    bust(g,x,y,sz,{tilt:k==='L'?20*a:k==='R'?-20*a:0, shrug:k==='S'?a:0, arms:k==='U'&&a>.4?1:0, color:'#6ad1ff'});
+    ring(x,y-sz*1.25,sz*.6,Math.min(1,s.hold/h),s.on?'#2fe0b0':'#6ad1ff');
+    label(name,x,H*.2,Math.min(W*.07,Math.min(W,H)*.09));
+    label(s.on?'Hold it…':'Copy the move',x,H*.2+Math.min(W,H)*.07,Math.min(W,H)*.045,'#2a6fdb');
+  },
+  hud:s=>[['Time',Math.ceil(s.t)],['Stretches',s.done]],
+  hudR:s=>[['Next',['Left','Right','Shrug','Reach'][s.i%4]]],
+  done:s=>s.t<=0,
+  result:s=>({title:s.done+' stretches done',stats:[['Stretches',s.done],['Full rounds',Math.floor(s.done/4)],['Time','1:30'],['Est. calories',Math.round(s.done*.4)]]})
+};
+GAMES.arms={
+  name:'Balloon Lift', color:'#ff7ac8', desk:true, music:'pop', jumpThr:.5,
+  how:'Sit tall, raise both arms above your head, then lower them. Every lift pumps the balloon, and five lifts send it flying. 60 seconds.',
+  best:s=>s.reps, bestLabel:'lifts',
+  init(){ return {t:60, reps:0, up:false, size:0, balloons:0, fly:[], wob:0} },
+  update(s,dt){
+    s.t-=dt; s.wob+=dt;
+    if(!s.up && D.armsUp()){ s.up=true; beep(520,.08,'triangle') }
+    else if(s.up && D.armsDown()){ s.up=false; s.reps++; s.size++; beep(660,.1,'triangle'); pop(['💪','👏'],.3,.5);
+      if(s.size>=5){ s.size=0; s.balloons++; s.fly.push({y:0,x:.5,c:BCOL[s.balloons%BCOL.length]}); pop(['🎈','🎉','🥳']); beep(990,.25,'triangle') } }
+    for(const f of s.fly){ f.y+=dt*.35; f.x+=Math.sin(f.y*6)*dt*.05 } s.fly=s.fly.filter(f=>f.y<1.6);
+  },
+  draw(s){
+    sky('#ffd6ec','#fff4e0'); g.fillStyle='#ffb3d9'; g.fillRect(0,H*.86,W,H);
+    const sz=Math.min(W,H)*.26, x=W/2, y=H*.86, col=BCOL[(s.balloons+1)%BCOL.length];
+    for(const f of s.fly){ balloon(f.x*W,H*.35-f.y*H,Math.min(W,H)*.09,f.c) }
+    const r=Math.min(W,H)*(.05+s.size*.025)+Math.sin(s.wob*3)*2;
+    const bx=x+sz*1.5, by=H*.4;
+    g.strokeStyle='#1b1464'; g.lineWidth=2; g.beginPath(); g.moveTo(bx,by+r); g.quadraticCurveTo(bx-sz*.2,y-sz*.6,x+sz*.7,y-sz*.6); g.stroke();
+    balloon(bx,by,r,col);
+    bust(g,x,y,sz,{arms:s.up||D.armsUp()?1:0,color:'#ff7ac8'});
+    label(s.size+' / 5',x,H*.16,Math.min(W,H)*.08);
+  },
+  hud:s=>[['Time',Math.ceil(s.t)],['Lifts',s.reps]],
+  hudR:s=>[['Balloons',s.balloons]],
+  done:s=>s.t<=0,
+  result:s=>({title:s.reps+' arm lifts',stats:[['Lifts',s.reps],['Balloons launched',s.balloons],['Lifts per minute',s.reps],['Est. calories',Math.round(s.reps*.3)]]})
+};
+GAMES.posture={
+  name:'Posture Pal', color:'#8fd18a', desk:true, calm:true, music:'calm', jumpThr:.5,
+  how:'Sit tall during the countdown so it learns your best posture. Keep sitting tall to grow your flower buddy. Slouch and it droops. 2 minutes.',
+  best:s=>Math.round(s.good/Math.max(1,s.tt)*100), bestLabel:'% upright',
+  init(){ return {t:120, good:0, tt:0, grow:0, slump:false, alerts:0, lastPop:0, droop:0} },
+  update(s,dt){
+    s.t-=dt; s.tt+=dt; const bad=D.slouch();
+    if(bad&&!s.slump){ s.alerts++; beep(260,.25,'sine',.06); pop(['🙃','🥀'],.5,.4) }
+    s.slump=bad; s.droop+=((bad?1:0)-s.droop)*Math.min(1,dt*3);
+    if(!bad){ s.good+=dt; s.grow=Math.min(1,s.grow+dt/90); if(s.good-s.lastPop>15){ s.lastPop=s.good; pop(['🌱','🌼','😊','🌞']) } }
+  },
+  draw(s){
+    sky('#e7f8e0','#fffbe8'); g.fillStyle='#ffcf33'; g.beginPath(); g.arc(W*.85,H*.18,Math.min(W,H)*.07,0,7); g.fill();
+    const x=W/2, base=H*.85, potW=Math.min(W,H)*.2, stem=Math.min(W,H)*(.15+s.grow*.35), d=s.droop;
+    g.fillStyle='#e07a4f'; g.beginPath(); g.moveTo(x-potW*.6,base-potW*.6); g.lineTo(x+potW*.6,base-potW*.6); g.lineTo(x+potW*.45,base); g.lineTo(x-potW*.45,base); g.fill();
+    const top=[x+d*stem*.6, base-potW*.6-stem*(1-d*.45)];
+    g.strokeStyle='#3e9b4f'; g.lineWidth=potW*.08; g.beginPath(); g.moveTo(x,base-potW*.6); g.quadraticCurveTo(x,top[1]+stem*.3,...top); g.stroke();
+    g.fillStyle='#4caf6a'; for(const sx of [-1,1]){ g.beginPath(); g.ellipse(x+sx*potW*.25,base-potW*.6-stem*.35,potW*.22,potW*.09,sx*(.5+d*.6),0,7); g.fill() }
+    const fr=potW*(.28+s.grow*.15);
+    g.fillStyle='#ff7ac8'; for(let i=0;i<6;i++){ const a=i*Math.PI/3; g.beginPath(); g.arc(top[0]+Math.cos(a)*fr*.8,top[1]+Math.sin(a)*fr*.8,fr*.5,0,7); g.fill() }
+    g.fillStyle='#ffcf33'; g.beginPath(); g.arc(...top,fr*.6,0,7); g.fill();
+    g.fillStyle='#1b1464'; g.beginPath(); g.arc(top[0]-fr*.2,top[1]-fr*.05,fr*.07,0,7); g.arc(top[0]+fr*.2,top[1]-fr*.05,fr*.07,0,7); g.fill();
+    g.strokeStyle='#1b1464'; g.lineWidth=fr*.06; g.beginPath(); if(d>.5) g.arc(top[0],top[1]+fr*.3,fr*.18,Math.PI+.4,-.4); else g.arc(top[0],top[1]+fr*.1,fr*.2,.4,Math.PI-.4); g.stroke();
+    label(s.slump?'Sit up a little':'Sitting tall',x,H*.2,Math.min(W,H)*.08,s.slump?'#e8251a':'#2f7d3e');
+  },
+  hud:s=>[['Time',fmt(s.t)],['Upright',Math.round(s.good/Math.max(1,s.tt)*100)+'%']],
+  hudR:s=>[['Slouch alerts',s.alerts]],
+  done:s=>s.t<=0,
+  result:s=>({title:Math.round(s.good/Math.max(1,s.tt)*100)+'% sitting tall',stats:[['Upright',Math.round(s.good/Math.max(1,s.tt)*100)+'%'],['Time upright',fmt(s.good)],['Slouch alerts',s.alerts],['Flower growth',Math.round(s.grow*100)+'%']]})
+};
+const BCOL=['#ff4f7b','#ffcf33','#2fe0b0','#6ad1ff','#b28cff','#ff9a5a'];
+function balloon(x,y,r,col){ g.fillStyle=col; g.beginPath(); g.ellipse(x,y,r*.85,r,0,0,7); g.fill(); g.beginPath(); g.moveTo(x-r*.12,y+r*1.05); g.lineTo(x+r*.12,y+r*1.05); g.lineTo(x,y+r*.92); g.fill(); g.fillStyle='#ffffff77'; g.beginPath(); g.ellipse(x-r*.35,y-r*.4,r*.15,r*.25,.5,0,7); g.fill() }
 function star(x,y,r,col){ g.fillStyle=col; g.beginPath(); for(let i=0;i<10;i++){ const a=i*Math.PI/5-Math.PI/2, rr=i%2?r*.45:r; g.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr) } g.fill() }
 const fmt=t=>{ t=Math.max(0,Math.ceil(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0') };
 
@@ -510,23 +779,42 @@ function renderStats(){
   let streak=0; for(let d=new Date(); days.has(dayKey(d)); d.setDate(d.getDate()-1)) streak++;
   const week=[...Array(7)].map((_,i)=>{ const d=new Date(); d.setDate(d.getDate()-6+i); const k=dayKey(d); return {l:d.toLocaleDateString(undefined,{weekday:'short'}), m:Math.round(log.filter(e=>dayKey(e.date)===k).reduce((a,e)=>a+(e.secs||0),0)/60)} });
   const top=Math.max(1,...week.map(w=>w.m));
-  const tiles=[['Workouts',log.length],['Active minutes',mins],['Day streak',streak],['Est. calories',kcal],['Jumps',reps('jumps')],['Steps',reps('steps')],['Hand hits',reps('hits')]];
+  const tiles=[['Workouts',log.length],['Active minutes',mins],['Day streak',streak],['Est. calories',kcal],['Jumps',reps('jumps')],['Steps',reps('steps')],['Hand hits',reps('hits')],['Stretches and lifts',reps('stretch')]];
   $('me').innerHTML=`<h2>${esc(p.name)}'s workouts</h2>
    <div class="tiles">${tiles.map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
    <div class="week" aria-label="Active minutes in the last 7 days">${week.map(w=>`<div><span>${w.m||''}</span><i style="height:${w.m/top*70}%"></i><span>${w.l}</span></div>`).join('')}</div>
    <p class="note">Active minutes over the last 7 days.</p>
    ${log.length?`<table class="stack"><thead><tr><th>When</th><th>Game</th><th>Score</th><th>Time</th><th>Calories</th></tr></thead><tbody>${log.slice(-15).reverse().map(e=>`<tr><td>${esc(new Date(e.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</td><td>${esc(GAMES[e.game]?.name||e.game)}</td><td>${esc(e.score)} ${esc(GAMES[e.game]?.bestLabel||'')}</td><td>${esc(fmt(e.secs||0))}</td><td>${esc(e.kcal??'')}</td></tr>`).join('')}</tbody></table>`:'<p>No workouts yet. Pick a game above to start.</p>'}`;
 }
+function renderLooks(){
+  const p=me(); $('looks').style.display=p?'':'none'; if(!p) return;
+  const curL=p.look||'none';
+  $('lookRow').innerHTML=LOOKS.map(([id,n])=>`<button data-l="${id}" aria-pressed="${id===curL}"><canvas data-lk="${id}" width="168" height="168"></canvas>${n}</button>`).join('');
+  $('lookRow').querySelectorAll('button').forEach(b=>b.onclick=()=>{ p.look=b.dataset.l; savePlayers(); renderLooks(); beep(760,.08,'triangle') });
+  $('lookRow').querySelectorAll('canvas').forEach(c=>{
+    const x=c.getContext('2d'), u=52, cx=84, cy=70;
+    x.fillStyle='#120d4a'; x.fillRect(0,0,168,168);
+    x.fillStyle='#8a95a8'; x.beginPath(); x.roundRect(28,120,112,60,[30,30,0,0]); x.fill();
+    x.fillStyle='#ffd7b5'; x.beginPath(); x.ellipse(cx,cy+6,u*.55,u*.7,0,0,7); x.fill();
+    x.fillStyle='#1b1464'; x.beginPath(); x.arc(cx-12,cy+4,3,0,7); x.arc(cx+12,cy+4,3,0,7); x.fill();
+    drawLook(x,c.dataset.lk,{cx,cy,u,ang:0,eyes:[[-12,4],[12,4]],nose:[0,16],torso:[[136,124],[32,124],[28,168],[140,168]]});
+  });
+}
 function renderHome(){ renderPlayer(); renderCards(); renderStats() }
 function renderCards(){
   const best=bestOf();
-  $('cards').innerHTML=Object.entries(GAMES).map(([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span><span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`).join('');
+  const card=([k,G])=>`<button class="card" data-g="${k}"><canvas data-p="${k}"></canvas><h2 style="color:${G.color}">${G.name}</h2><span class="how">${G.how}</span><span class="best">${best[k]!=null?'Best: '+best[k]+' '+G.bestLabel:'Not played yet'}</span></button>`;
+  const all=Object.entries(GAMES), move=all.filter(([,G])=>!G.desk), desk=all.filter(([,G])=>G.desk);
+  $('cards').innerHTML=`<h2 class="sec">Get moving <small>standing, full body</small></h2><div class="grid">${move.map(card).join('')}</div>
+   <h2 class="sec">At your desk <small>seated, head shoulders and arms</small></h2><div class="grid">${desk.map(card).join('')}</div>`;
+  renderLooks();
   document.querySelectorAll('.card').forEach(b=>b.onclick=()=>play(b.dataset.g));
   document.querySelectorAll('canvas[data-p]').forEach(c=>preview(c,c.dataset.p));
 }
 function preview(c,k){
   const w=c.width=c.clientWidth*2, h=c.height=c.clientHeight*2, x=c.getContext('2d'), G=GAMES[k];
   x.fillStyle=G.color+'33'; x.fillRect(0,0,w,h); x.fillStyle=G.color; x.fillRect(0,h*.8,w,h);
+  if(['neck','arms','posture'].includes(k)){ bust(x,w/2,h*.8,h*.36,{tilt:k==='neck'?18:0,arms:k==='arms'?1:0,color:G.color}); if(k==='arms'){ x.fillStyle='#ff4f7b'; x.beginPath(); x.ellipse(w*.72,h*.25,h*.1,h*.12,0,0,7); x.fill() } return }
   person(x,w/2,h*.8,h*.42,{lift:k==='rope'||k==='hurdle'?h*.08:0,phase:k==='trail'?1:0,color:G.color,arms:k==='stars'});
   if(k==='rope'){ x.strokeStyle='#fff'; x.lineWidth=5; x.beginPath(); x.ellipse(w/2,h*.48,h*.24,h*.38,0,0,Math.PI*2); x.stroke() }
   if(k==='hurdle'){ x.fillStyle='#fff'; x.fillRect(w*.72,h*.62,8,h*.18); x.fillRect(w*.66,h*.6,w*.13,10) }
@@ -539,7 +827,8 @@ let game=null, key='', state=null, phase='', phaseT=0, prev=0, raf=0;
 function banner(big,sub='',ms=0){ $('bannerBig').textContent=big; $('bannerSub').textContent=sub; if(ms){ clearTimeout(banner.t); banner.t=setTimeout(()=>{$('bannerBig').textContent='';$('bannerSub').textContent=''},ms) } }
 function play(k){
   if(!me()){ openModal(); return }
-  key=k; game=GAMES[k]; state=game.init(); M.reset(); M.jumpThr=game.jumpThr;
+  key=k; game=GAMES[k]; state=game.init(); M.reset(); M.jumpThr=game.jumpThr; M.neckBase=null; STK.length=0; Music.stop();
+  $('pip').classList.toggle('big',!!game.desk);
   M.onJump=()=>{ if(phase==='play') game.jump?.(state,performance.now()) };
   M.onStep=()=>{ if(phase==='play') game.step?.(state,performance.now()) };
   $('home').style.display='none'; $('result').style.display='none'; $('stage').style.display='block';
@@ -549,52 +838,57 @@ function play(k){
 function loop(now){
   const dt=Math.min(.05,(now-prev)/1000); prev=now;
   track(now);
-  $('bodyHint').style.display = camOn && !M.inView ? 'block':'none';
+  const ready = game.desk ? M.upper : M.inView;
+  $('bodyHint').textContent = game.desk ? 'Sit so your head, shoulders and arms are in view' : 'Step back so your whole body is in view';
+  $('bodyHint').style.display = camOn && !ready ? 'block':'none';
+  M.calib = phase==='count' && !!game.desk;
   if(phase==='count'){
     // wait for the body to be in view before counting down
-    if(camOn && !M.inView) { phaseT=3.99; banner('Get ready','Stand back so your head and feet show in the camera') }
-    else { phaseT-=dt; banner(phaseT>1?String(Math.floor(phaseT)):'Go!', camOn?'':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
-    if(phaseT<=0){ phase='play'; banner('','') }
+    if(camOn && !ready) { phaseT=3.99; banner('Get ready', game.desk?'Sit back so your head and shoulders show in the camera':'Stand back so your head and feet show in the camera') }
+    else { phaseT-=dt; banner(phaseT>1?String(Math.floor(phaseT)):'Go!', game.desk&&camOn?'Sit tall and relax your shoulders':camOn?'':game.desk?'Keyboard mode: arrows tilt, up arrow raises arms, down arrow slouches, mouse is your hand':'Keyboard mode: Space jumps, arrows step, mouse is your hand') }
+    if(phaseT<=0){ phase='play'; banner('',''); Music.start(game.music) }
   } else if(phase==='paused'){
     banner('Paused','Press Resume (or P) when you are ready')
   } else if(phase==='play'){
     game.update(state,dt,now); state._dur=(state._dur||0)+dt;
     if(game.done(state)){ finish(); return }
   }
-  game.draw(state);
+  game.draw(state); drawStickers(dt);
   const box=a=>a.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
   $('hudL').innerHTML=box(game.hud(state)); $('hudR').innerHTML=box(game.hudR(state));
   raf=requestAnimationFrame(loop);
 }
 function pause(){
   if(phase!=='play'&&phase!=='count') return;
-  phase='paused'; $('pauseBtn').textContent='Resume'; beep(300,.1,'sine');
+  phase='paused'; $('pauseBtn').textContent='Resume'; beep(300,.1,'sine'); Music.stop();
 }
 function resume(){
   if(phase!=='paused') return;
-  phase='count'; phaseT=3.99; $('pauseBtn').textContent='Pause'; M.reset();
+  phase='count'; phaseT=3.99; $('pauseBtn').textContent='Pause'; M.reset(); M.neckBase=null;
 }
+$('pip').onclick=()=>$('pip').classList.toggle('big');
 $('pauseBtn').onclick=()=>phase==='paused'?resume():pause();
 addEventListener('keydown',e=>{ if(game&&e.code==='KeyP'){ phase==='paused'?resume():pause() } });
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&game) pause() });
 function finish(){
-  phase='done'; banner('','');
+  phase='done'; banner('',''); Music.stop();
   const r=game.result(state), score=game.best(state), best=bestOf();
   const isBest = best[key]==null || score>best[key];
   if(isBest){ best[key]=score; store.set('best.'+cur,best) }
   const st=Object.fromEntries(r.stats), kcal=st['Est. calories']??0;
-  const reps={jumps:(state.jumps||0)+(state.cleared||0), steps:state.steps||0, hits:(state.hits||0)+(state.caught||0)};
+  const reps={jumps:(state.jumps||0)+(state.cleared||0), steps:state.steps||0, hits:(state.hits||0)+(state.caught||0), stretch:(state.done||0)+(state.reps||0)};
   const log=logOf(); log.push({game:key,score,secs:Math.round(state._dur||0),kcal,reps,date:new Date().toISOString()}); store.set('log.'+cur,log.slice(-1000));
   $('resTitle').textContent=r.title;
   $('resStats').innerHTML=r.stats.map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   $('resNote').textContent=me().name+': '+(isBest?'New personal best! ':'Best: '+best[key]+' '+game.bestLabel+'. ')+'Calories are a rough estimate.';
-  $('result').style.display='grid'; beep(660,.15,'triangle'); setTimeout(()=>beep(990,.25,'triangle'),160);
+  $('result').style.display='grid'; if(isBest) pop('🏆'); game.draw(state); drawStickers(0); beep(660,.15,'triangle'); setTimeout(()=>beep(990,.25,'triangle'),160);
 }
-function home(){ cancelAnimationFrame(raf); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderHome() }
+function home(){ cancelAnimationFrame(raf); Music.stop(); game=null; phase=''; camUI(); $('stage').style.display='none'; $('result').style.display='none'; $('home').style.display='block'; renderHome() }
 $('quit').onclick=home; $('menu').onclick=home; $('again').onclick=()=>play(key);
 addEventListener('keydown',e=>{ if(e.code==='Escape'&&game) home() });
-renderHome(); if(!me()) openModal();
+soundUI(); renderHome(); if(!me()) openModal();
 if(q.has('autoplay')) play(q.get('autoplay'));
+if(q.has('debug')) window.__dbg={drawSkeleton,players,me};
 </script>
 </body>
 </html>
